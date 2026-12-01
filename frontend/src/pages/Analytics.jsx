@@ -5,7 +5,7 @@ import WithForm from '../components/WithForm.jsx';
 import FormTabs from '../components/FormTabs.jsx';
 import { Button, cn } from '../components/ui.jsx';
 import { fetchForm, useAppDispatch } from '../store';
-import { useResponses } from '../services/responses';
+import { useFormAnalytics } from '../services/responses';
 const PRESETS = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['0', 'All time']];
 const DAY = 86400000;
 const pad = (n) => String(n).padStart(2, '0');
@@ -13,20 +13,31 @@ function buildTrend(rows, days) {
     if (!rows.length)
         return [];
     const end = new Date();
-    const start = days ? new Date(Date.now() - (days - 1) * DAY) : new Date(Math.min(...rows.map(r => new Date(r.submittedAt).getTime())));
-    const monthly = Math.ceil((end.getTime() - start.getTime()) / DAY) + 1 > 92;
-    const key = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}${monthly ? '' : `-${pad(d.getDate())}`}`;
+    const monthly = days === 0;
+    const first = rows[0].date;
+    const start = days
+        ? new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate() - days + 1))
+        : new Date(`${first}-01T00:00:00.000Z`);
+    const key = d => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}${monthly ? '' : `-${pad(d.getUTCDate())}`}`;
     const buckets = new Map();
-    const cur = new Date(start.getFullYear(), start.getMonth(), monthly ? 1 : start.getDate());
+    const cur = new Date(start);
     while (cur <= end) {
-        buckets.set(key(cur), { label: cur.toLocaleDateString(undefined, monthly ? { month: 'short', year: '2-digit' } : { month: 'short', day: 'numeric' }), count: 0 });
+        buckets.set(key(cur), {
+            label: cur.toLocaleDateString(undefined, monthly
+                ? { month: 'short', year: '2-digit', timeZone: 'UTC' }
+                : { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+            count: 0,
+        });
         if (monthly)
-            cur.setMonth(cur.getMonth() + 1);
+            cur.setUTCMonth(cur.getUTCMonth() + 1);
         else
-            cur.setDate(cur.getDate() + 1);
+            cur.setUTCDate(cur.getUTCDate() + 1);
     }
-    rows.forEach(r => { const b = buckets.get(key(new Date(r.submittedAt))); if (b)
-        b.count++; });
+    rows.forEach(row => {
+        const bucket = buckets.get(row.date);
+        if (bucket)
+            bucket.count = row.count;
+    });
     return [...buckets.values()];
 }
 const fmtDuration = (s) => (s >= 60 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.round(s)}s`);
@@ -50,29 +61,38 @@ function Bars({ data, color, horizontal }) {
 }
 function AnalyticsView({ form }) {
     const dispatch = useAppDispatch();
-    const { data, error, reload } = useResponses(form.id);
     const [days, setDays] = useState(30);
+    const { data, error, reload } = useFormAnalytics(form.id, days);
     useEffect(() => { dispatch(fetchForm(form.id)); }, [dispatch, form.id]); // refresh visit count
-    const rows = useMemo(() => {
-        const since = days ? Date.now() - days * DAY : 0;
-        return (data ?? []).filter(r => new Date(r.submittedAt).getTime() >= since);
-    }, [data, days]);
-    const trend = useMemo(() => buildTrend(rows, days), [rows, days]);
-    const times = rows.map(r => r.completionSeconds).filter((n) => typeof n === 'number');
-    const avgTime = times.length ? times.reduce((a, b) => a + b, 0) / times.length : null;
+    const trend = useMemo(() => buildTrend(data?.trend ?? [], days), [data, days]);
+    const ratings = useMemo(() => form.fields.filter(field => field.type === 'rating').map(field => {
+        const counts = new Map((data?.answers ?? [])
+            .filter(answer => answer.fieldId === field.id)
+            .map(answer => [String(answer.value), answer.count]));
+        const values = Array.from({ length: field.max ?? 5 }, (_, index) => {
+            const rating = index + 1;
+            return { name: String(rating), count: counts.get(String(rating)) ?? 0 };
+        });
+        const n = values.reduce((total, value) => total + value.count, 0);
+        const sum = values.reduce((total, value) => total + Number(value.name) * value.count, 0);
+        return { f: field, n, avg: n ? sum / n : null, data: values };
+    }), [data, form.fields]);
+    const choices = useMemo(() => form.fields
+        .filter(field => field.type === 'multiple_choice' || field.type === 'dropdown')
+        .map(field => {
+            const counts = new Map((data?.answers ?? [])
+                .filter(answer => answer.fieldId === field.id)
+                .map(answer => [String(answer.value), answer.count]));
+            return {
+                f: field,
+                data: (field.options ?? []).map(option => ({ name: option, count: counts.get(option) ?? 0 })),
+            };
+        }), [data, form.fields]);
     const views = form.views ?? 0;
-    const rate = views > 0 && data ? Math.min(100, Math.round((data.length / views) * 100)) : null;
-    const ratings = form.fields.filter(f => f.type === 'rating').map(f => {
-        const vals = rows.map(r => Number(r.answers[f.id])).filter(n => n >= 1);
-        return { f, n: vals.length, avg: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null,
-            data: Array.from({ length: f.max ?? 5 }, (_, i) => ({ name: String(i + 1), count: vals.filter(v => v === i + 1).length })) };
-    });
-    const choices = form.fields.filter(f => f.type === 'multiple_choice' || f.type === 'dropdown').map(f => ({
-        f, data: (f.options ?? []).map(o => ({ name: o, count: rows.filter(r => r.answers[f.id] === o).length })),
-    }));
+    const rate = views > 0 && data ? Math.min(100, Math.round((data.total / views) * 100)) : null;
     return (<div className="space-y-6">
       <FormTabs id={form.id} title={form.title}/>
-      {error ? (<div role="alert" className="rounded-xl border border-line bg-white p-10 text-center"><p className="font-medium">Couldn't load analytics</p><p className="mt-1 text-sm text-neutral-500">{error}</p><Button className="mt-4" onClick={reload}>Try again</Button></div>) : !data ? (<p className="rounded-xl border border-line bg-white p-10 text-center text-sm text-neutral-500">Loading analytics…</p>) : data.length === 0 ? (<div className="rounded-xl border border-dashed border-line bg-white p-10 text-center">
+      {error ? (<div role="alert" className="rounded-xl border border-line bg-white p-10 text-center"><p className="font-medium">Couldn't load analytics</p><p className="mt-1 text-sm text-neutral-500">{error}</p><Button className="mt-4" onClick={reload}>Try again</Button>      </div>) : !data ? (<p className="rounded-xl border border-line bg-white p-10 text-center text-sm text-neutral-500">Loading analytics…</p>) : data.total === 0 ? (<div className="rounded-xl border border-dashed border-line bg-white p-10 text-center">
           <p className="font-medium">No analytics yet</p>
           <p className="mt-1 text-sm text-neutral-500">Charts appear once your form receives its first response.</p>
           <Link to={`/app/forms/${form.id}/share`}><Button className="mt-4">{form.status === 'published' ? 'Get the link' : 'Publish & share'}</Button></Link>
@@ -81,12 +101,12 @@ function AnalyticsView({ form }) {
             {PRESETS.map(([d, l]) => <button key={d} aria-pressed={days === Number(d)} onClick={() => setDays(Number(d))} className={cn('rounded-full border px-3 py-1.5 text-sm', days === Number(d) ? 'border-ink bg-ink text-white' : 'border-line bg-white text-neutral-600')}>{l}</button>)}
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Metric label="Total submissions" value={String(rows.length)} hint={days ? `of ${data.length} all time` : undefined}/>
-            <Metric label="Completion rate" value={rate === null ? '–' : `${rate}%`} hint={rate === null ? 'Available after the public form has been opened' : `${data.length} responses from ${views} form views (all time)`}/>
-            <Metric label="Avg. completion time" value={avgTime === null ? '–' : fmtDuration(avgTime)} hint={avgTime === null ? 'No timing data in this period' : `Across ${times.length} responses`}/>
+            <Metric label="Total submissions" value={String(data.periodTotal)} hint={days ? `of ${data.total} all time` : undefined}/>
+            <Metric label="Completion rate" value={rate === null ? '–' : `${rate}%`} hint={rate === null ? 'Available after the public form has been opened' : `${data.total} responses from ${views} form views (all time)`}/>
+            <Metric label="Avg. completion time" value={data.avgTime === null ? '–' : fmtDuration(data.avgTime)} hint={data.avgTime === null ? 'No timing data in this period' : `Across ${data.timedResponses} responses`}/>
           </div>
-          {rows.length === 0 ? (<div className="rounded-xl border border-dashed border-line bg-white p-10 text-center"><p className="font-medium">No responses in this period</p><p className="mt-1 text-sm text-neutral-500">Try a longer date range.</p></div>) : (<>
-              <ChartCard title="Response trend" subtitle="Submissions over time" summary={`Line chart of submissions over time, ${rows.length} in total`}>
+          {data.periodTotal === 0 ? (<div className="rounded-xl border border-dashed border-line bg-white p-10 text-center"><p className="font-medium">No responses in this period</p><p className="mt-1 text-sm text-neutral-500">Try a longer date range.</p></div>) : (<>
+              <ChartCard title="Response trend" subtitle="Submissions over time" summary={`Line chart of submissions over time, ${data.periodTotal} in total`}>
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={trend} margin={{ left: -20, right: 12 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb"/>

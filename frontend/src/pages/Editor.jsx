@@ -90,7 +90,11 @@ function EditorInner({ initial }) {
         edit(f => ({ ...f, fields: [...f.fields, nf] }));
         setSelectedId(nf.id);
     };
-    const remove = (fid) => { edit(f => ({ ...f, fields: f.fields.filter(x => x.id !== fid) })); if (selectedId === fid)
+    const remove = (fid) => { edit(f => ({
+        ...f,
+        fields: f.fields.filter(x => x.id !== fid).map(field => field.showIf?.fieldId === fid ? { ...field, showIf: null } : field),
+        steps: f.steps.map(step => step.showIf?.fieldId === fid ? { ...step, showIf: null } : step),
+    })); if (selectedId === fid)
         setSelectedId(null); };
     const duplicate = (fid) => edit(f => {
         const i = f.fields.findIndex(x => x.id === fid);

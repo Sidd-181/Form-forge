@@ -14,7 +14,6 @@ const settings = require("./routes/settings").default;
 const googleSheets = require("./routes/googleSheets");
 const { errorHandler } = require("./middleware");
 const { connectToDatabase } = require("./database");
-const { startGoogleSheetsDeliveryWorker } = require("./services/googleSheetsWorker");
 
 const app = express();
 const { CLIENT_ORIGIN = "http://localhost:5173" } = process.env;
@@ -31,12 +30,38 @@ function getConfigurationError() {
     return null;
 }
 
-app.use(helmet(), cors({ origin: allowedOrigins }), express.json({ limit: "1mb" }));
-app.use(clerkMiddleware({ publishableKey: clerkPublishableKey }));
+app.use(helmet(), cors({ origin: allowedOrigins }));
 
-app.get("/api/health", (_req, res) => {
+const livenessHandler = (_req, res) => {
     res.json({ ok: true });
-});
+};
+
+async function readinessHandler(_req, res) {
+    const configurationError = getConfigurationError();
+    if (configurationError) {
+        res.status(503).json({
+            ok: false,
+            error: "Server configuration error",
+            details: configurationError,
+        });
+        return;
+    }
+
+    try {
+        await connectToDatabase();
+        res.json({ ok: true });
+    }
+    catch (error) {
+        console.error("MongoDB readiness check failed:", error.message);
+        res.status(503).json({ ok: false, error: "Database unavailable" });
+    }
+}
+
+app.get(["/api/health", "/api/health/live"], livenessHandler);
+app.get("/api/health/ready", readinessHandler);
+
+app.use(express.json({ limit: "1mb" }));
+app.use(clerkMiddleware({ publishableKey: clerkPublishableKey }));
 
 const createRateLimiter = (windowMs, limit) => rateLimit({
     windowMs,
@@ -62,7 +87,6 @@ app.use("/api", async (_req, res, next) => {
 
     try {
         await connectToDatabase();
-        startGoogleSheetsDeliveryWorker();
         next();
     }
     catch (error) {

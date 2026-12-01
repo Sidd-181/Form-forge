@@ -4,5 +4,7 @@ server/dist/
 .env
 .env.*
 !/.env.example
+!/backend/.env.example
+!/frontend/.env.example
 !/server/.env.example
 /formforge/

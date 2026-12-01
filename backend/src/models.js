@@ -124,7 +124,8 @@ const responseSchema = new mongoose_1.Schema({
 responseSchema.index({ form: 1, createdAt: -1 });
 responseSchema.index({ form: 1, status: 1, createdAt: -1 });
 responseSchema.index({ createdAt: -1 });
-responseSchema.index({ 'googleSheetsDelivery.status': 1, 'googleSheetsDelivery.nextAttemptAt': 1 });
+responseSchema.index({ 'googleSheetsDelivery.status': 1, 'googleSheetsDelivery.nextAttemptAt': 1, 'googleSheetsDelivery.attempts': 1 });
+responseSchema.index({ 'googleSheetsDelivery.status': 1, 'googleSheetsDelivery.lockUntil': 1, 'googleSheetsDelivery.attempts': 1 });
 const FormResponse = mongoose_1.default.model('Response', responseSchema);
 exports.FormResponse = FormResponse;
 const GoogleSheetsIntegration = mongoose_1.default.model('GoogleSheetsIntegration', new mongoose_1.Schema({
@@ -135,6 +136,7 @@ const GoogleSheetsIntegration = mongoose_1.default.model('GoogleSheetsIntegratio
     spreadsheetTitle: { type: String, default: '' },
     sheetId: { type: Number, required: true },
     sheetTitle: { type: String, default: '' },
+    submissionIdHeader: { type: String, default: null },
 }, { timestamps: true }));
 GoogleSheetsIntegration.schema.index({ form: 1 }, { unique: true });
 GoogleSheetsIntegration.schema.index({ owner: 1 });
@@ -164,7 +166,18 @@ const FormUpload = mongoose_1.default.model('FormUpload', new mongoose_1.Schema(
     originalName: { type: String, required: true },
     mimeType: { type: String, required: true },
     size: { type: Number, required: true },
+    status: { type: String, enum: ['pending', 'reserved', 'attached', 'cleaning'], default: 'pending' },
+    reservationToken: { type: String, default: null },
+    reservationOriginalStatus: { type: String, enum: ['pending', 'attached'], default: null },
+    reservationExpiresAt: { type: Date, default: null },
+    cleanupToken: { type: String, default: null },
+    cleanupStartedAt: { type: Date, default: null },
+    cleanupCheckedAt: { type: Date, default: null },
 }, { timestamps: true }));
+FormUpload.schema.index({ status: 1, createdAt: 1 });
+FormUpload.schema.index({ status: 1, cleanupCheckedAt: 1, createdAt: 1 });
+FormUpload.schema.index({ status: 1, reservationExpiresAt: 1 });
+FormUpload.schema.index({ status: 1, cleanupStartedAt: 1 });
 exports.FormUpload = FormUpload;
 const publicUser = (u) => ({
     id: String(u._id), name: u.name, email: u.email, workspaceName: u.workspaceName ?? '', defaultAccent: u.defaultAccent ?? '#4f46e5',

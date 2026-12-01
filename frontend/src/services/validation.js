@@ -78,6 +78,27 @@ export function normalizeFormSteps(form) {
         })),
     };
 }
+export function conditionalSourceFields(form, targetField) {
+    const steps = form.steps ?? [];
+    const stepIndexes = new Map(steps.map((step, index) => [step.id, index]));
+    const targetStepId = targetField.stepId ?? steps[0]?.id;
+    const targetStepIndex = stepIndexes.get(targetStepId) ?? 0;
+    const targetFieldIndex = form.fields.findIndex(field => field.id === targetField.id);
+    return form.fields.filter((source, sourceIndex) => {
+        if (source.type === 'file' || source.id === targetField.id)
+            return false;
+        const sourceStepId = source.stepId ?? steps[0]?.id;
+        const sourceStepIndex = stepIndexes.get(sourceStepId) ?? 0;
+        return sourceStepIndex < targetStepIndex ||
+            (sourceStepIndex === targetStepIndex && sourceIndex < targetFieldIndex);
+    });
+}
+export function conditionalStepSourceFields(form, targetStepId) {
+    const targetStepIndex = form.steps.findIndex(step => step.id === targetStepId);
+    const stepIndexes = new Map(form.steps.map((step, index) => [step.id, index]));
+    return form.fields.filter(field => field.type !== 'file' &&
+        (stepIndexes.get(field.stepId ?? form.steps[0]?.id) ?? 0) < targetStepIndex);
+}
 export function conditionMatches(condition, values) {
     if (!condition?.fieldId)
         return true;
@@ -152,6 +173,161 @@ export function validateFieldDefinitions(fields) {
     });
     return errors;
 }
+function sameCondition(left, right) {
+    return left?.fieldId === right?.fieldId &&
+        left?.operator === right?.operator &&
+        left?.value === right?.value;
+}
+function isValidConditionValue(field, condition) {
+    const value = condition.value;
+    if (!value.trim() || field.type === 'file')
+        return false;
+    if (field.type === 'dropdown' || field.type === 'multiple_choice')
+        return (field.options ?? []).some(option => option.trim() === value);
+    if (field.type === 'checkbox')
+        return value === 'true' || value === 'false';
+    if (field.type === 'rating') {
+        const rating = Number(value);
+        return Number.isInteger(rating) && rating >= 1 && rating <= (field.max ?? 5) && String(rating) === value;
+    }
+    if (field.type === 'number') {
+        const number = Number(value);
+        return Number.isFinite(number) && String(number) === value &&
+            (field.min == null || number >= field.min) &&
+            (field.max == null || number <= field.max);
+    }
+    return field.type !== 'date' || isValidDate(value);
+}
+function canConditionMatch(field, condition) {
+    const finiteValues = field.type === 'dropdown' || field.type === 'multiple_choice'
+        ? (field.options ?? []).map(option => option.trim())
+        : field.type === 'checkbox'
+            ? ['true', 'false']
+            : field.type === 'rating'
+                ? Array.from({ length: field.max ?? 5 }, (_, index) => String(index + 1))
+                : field.type === 'number' && field.min != null && field.min === field.max
+                    ? [String(field.min)]
+                    : null;
+    const values = finiteValues && !field.required ? [...finiteValues, ''] : finiteValues;
+    if (!values)
+        return true;
+    return values.some(value => condition.operator === 'equals' ? value === condition.value : value !== condition.value);
+}
+function conditionsCanOverlap(field, first, second) {
+    if (first.fieldId !== second.fieldId)
+        return true;
+    const finiteValues = field.type === 'dropdown' || field.type === 'multiple_choice'
+        ? (field.options ?? []).map(option => option.trim())
+        : field.type === 'checkbox'
+            ? ['true', 'false']
+            : field.type === 'rating'
+                ? Array.from({ length: field.max ?? 5 }, (_, index) => String(index + 1))
+                : field.type === 'number' && field.min != null && field.min === field.max
+                    ? [String(field.min)]
+                    : null;
+    const values = finiteValues
+        ? (field.required ? finiteValues : [...finiteValues, ''])
+        : [first.value, second.value, '', '__other__'];
+    const matches = (value, condition) => condition.operator === 'equals'
+        ? value === condition.value
+        : value !== condition.value;
+    return values.some(value => matches(value, first) && matches(value, second));
+}
+export function conditionalLogicIssues(form) {
+    const fields = form.fields ?? [];
+    const steps = form.steps?.length ? form.steps : [{ id: 'step_1' }];
+    const stepIndexes = new Map(steps.map((step, index) => [step.id, index]));
+    const fieldIndexes = new Map(fields.map((field, index) => [field.id, index]));
+    const fieldsById = new Map(fields.map(field => [field.id, field]));
+    const stepFor = field => stepIndexes.has(field.stepId) ? field.stepId : steps[0].id;
+    const issues = [];
+    const graph = new Map();
+    const addEdge = (from, to) => graph.get(from)?.push(to);
+    steps.forEach(step => graph.set(`step:${step.id}`, []));
+    fields.forEach(field => graph.set(`field:${field.id}`, []));
+    fields.forEach(field => addEdge(`field:${field.id}`, `step:${stepFor(field)}`));
+
+    const validateCondition = (condition, path, targetConditions, targetStepId, targetFieldIndex) => {
+        if (!condition?.fieldId)
+            return;
+        const source = fieldsById.get(condition.fieldId);
+        if (!source) {
+            issues.push({ path, message: 'Condition references a question that no longer exists' });
+            return;
+        }
+        if (source.type === 'file') {
+            issues.push({ path, message: 'File questions cannot control conditional logic' });
+            return;
+        }
+        if (!isValidConditionValue(source, condition)) {
+            issues.push({ path, message: 'Condition value is not a valid answer for the referenced question' });
+            return;
+        }
+        if (!canConditionMatch(source, condition)) {
+            issues.push({ path, message: 'This condition can never be satisfied' });
+            return;
+        }
+        const sourceStepId = stepFor(source);
+        const sourceStepIndex = stepIndexes.get(sourceStepId) ?? 0;
+        const targetStepIndex = stepIndexes.get(targetStepId) ?? 0;
+        if (targetFieldIndex === undefined ? sourceStepIndex >= targetStepIndex
+            : sourceStepIndex > targetStepIndex ||
+                (sourceStepIndex === targetStepIndex && fieldIndexes.get(source.id) >= targetFieldIndex)) {
+            issues.push({ path, message: 'Conditions must reference a question from an earlier step or position' });
+        }
+        const sourceGates = [steps[sourceStepIndex]?.showIf, source.showIf].filter(Boolean);
+        if (sourceGates.some(gate => !targetConditions.some(target => sameCondition(gate, target)))) {
+            issues.push({ path, message: 'The referenced question is not visible in every flow that uses this condition' });
+        }
+        const targetNode = path[0] === 'steps' ? `step:${steps[targetStepIndex]?.id}` : `field:${fields[targetFieldIndex]?.id}`;
+        addEdge(targetNode, `field:${source.id}`);
+    };
+
+    steps.forEach((step, index) => {
+        if (step.showIf) {
+            validateCondition(step.showIf, ['steps', index, 'showIf'], [step.showIf], step.id);
+        }
+    });
+    fields.forEach((field, index) => {
+        if (!field.showIf)
+            return;
+        const stepId = stepFor(field);
+        const stepIndex = stepIndexes.get(stepId) ?? 0;
+        validateCondition(field.showIf, ['fields', index, 'showIf'], [steps[stepIndex]?.showIf, field.showIf].filter(Boolean), stepId, index);
+    });
+
+    const state = new Map();
+    let hasCycle = false;
+    const visit = node => {
+        if (state.get(node) === 1) {
+            hasCycle = true;
+            return;
+        }
+        if (state.get(node) === 2)
+            return;
+        state.set(node, 1);
+        for (const dependency of graph.get(node) ?? [])
+            visit(dependency);
+        state.set(node, 2);
+    };
+    for (const node of graph.keys())
+        visit(node);
+    if (hasCycle)
+        issues.push({ path: ['fields'], message: 'Conditional logic cannot contain circular dependencies' });
+
+    for (const [stepIndex, step] of steps.entries()) {
+        const stepFields = fields.filter(field => stepFor(field) === step.id);
+        const reachableField = stepFields.some(field => {
+            if (!step.showIf || !field.showIf || step.showIf.fieldId !== field.showIf.fieldId)
+                return true;
+            const source = fieldsById.get(step.showIf.fieldId);
+            return source && conditionsCanOverlap(source, step.showIf, field.showIf);
+        });
+        if (stepFields.length && !reachableField)
+            issues.push({ path: ['steps', stepIndex], message: 'This step has no question visible when the step is shown' });
+    }
+    return issues;
+}
 export function validateFormContent(form) {
     if (!form.title.trim() || form.title.trim().length > 200)
         return 'Form title must contain 1 to 200 characters';
@@ -168,5 +344,7 @@ export function validateFormContent(form) {
         return 'Every step must contain at least one question';
     if (steps.some(step => step.title != null && step.title.length > 200))
         return 'Step title must be at most 200 characters';
-    return Object.values(validateFieldDefinitions(form.fields))[0] ?? null;
+    return Object.values(validateFieldDefinitions(form.fields))[0] ??
+        conditionalLogicIssues(form)[0]?.message ??
+        null;
 }

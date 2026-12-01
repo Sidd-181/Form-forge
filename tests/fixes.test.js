@@ -5,12 +5,14 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { once } from "node:events";
+import { createServer as createNetServer } from "node:net";
 import { createServer } from "vite";
 const frontendRequire = createRequire(new URL("../frontend/package.json", import.meta.url));
 const React = frontendRequire("react");
 const { renderToStaticMarkup } = frontendRequire("react-dom/server");
 import { ApiError, api, setAuthTokenGetter } from "../frontend/src/services/api.js";
-import { firstInvalidField, validateAll, validateField, validateFieldDefinition, validateFormContent, normalizeFormSteps, visibleSteps, visibleFields, conditionMatches } from "../frontend/src/services/validation.js";
+import { conditionalSourceFields, conditionalStepSourceFields, firstInvalidField, validateAll, validateField, validateFieldDefinition, validateFormContent, normalizeFormSteps, visibleSteps, visibleFields, conditionMatches } from "../frontend/src/services/validation.js";
 import { submissionReservationFilter } from "../backend/src/submissionLimit.js";
 import { getAllowedFileType, MAX_UPLOAD_SIZE, maxFileSizeForField } from "../backend/src/uploadPolicy.js";
 import { checkAnswers, fieldSchema, formBody, formPatchBody } from "../backend/src/validate.js";
@@ -20,8 +22,9 @@ import { answerForResponseField, fieldsForResponse, responseFieldColumns } from 
 import { removeStoredUploads } from "../backend/src/uploadCleanup.js";
 const serverRequire = createRequire(new URL("../backend/package.json", import.meta.url));
 const { Form, FormResponse } = serverRequire("./src/models.js");
+const { conditionalLogicIssues } = serverRequire("./src/validate.js");
 const { buildResponseFilter, buildResponseSort, csvCell, responseQuerySchema, validateResponseFields, xmlText } = serverRequire("./src/responseQuery.js");
-const { answerCellValue, columnName, quoteSheetTitle } = serverRequire("./src/services/googleSheets.js");
+const { answerCellValue, columnName, containsSubmissionId, quoteSheetTitle, submissionIdHeader } = serverRequire("./src/services/googleSheets.js");
 const { isTransientMongoNetworkError } = serverRequire("./src/services/googleSheetsWorker.js");
 let FormRenderer;
 before(async () => {
@@ -148,6 +151,58 @@ test("form autosave accepts partial bodies while preserving field ID validation"
   }).fields, [field]);
   assert.equal(formPatchBody.safeParse({ fields: [field, field] }).success, false);
   assert.equal(formBody.safeParse({ title: "Form", fields: [field, field], accent: "#4f46e5" }).success, false);
+});
+test("conditional logic rejects missing, circular, unavailable, and unreachable dependencies", () => {
+  const validForm = {
+    title: "Branching form",
+    description: "",
+    accent: "#4f46e5",
+    steps: [
+      { id: "start", title: "Start", showIf: null },
+      { id: "details", title: "Details", showIf: { fieldId: "choice", operator: "equals", value: "Yes" } },
+    ],
+    fields: [
+      { id: "choice", stepId: "start", type: "multiple_choice", label: "Choice", required: true, options: ["Yes", "No"] },
+      { id: "details-question", stepId: "details", type: "short_text", label: "Details", required: true },
+    ],
+  };
+  assert.equal(validateFormContent(validForm), null);
+  assert.equal(formBody.safeParse(validForm).success, true);
+  assert.deepEqual(conditionalSourceFields(validForm, validForm.fields[1]).map(field => field.id), ["choice"]);
+  assert.deepEqual(conditionalStepSourceFields(validForm, "details").map(field => field.id), ["choice"]);
+
+  const missing = structuredClone(validForm);
+  missing.steps[1].showIf.fieldId = "deleted-question";
+  assert.match(validateFormContent(missing), /no longer exists/);
+  assert.equal(formBody.safeParse(missing).success, false);
+
+  const circular = structuredClone(validForm);
+  circular.steps = [{ id: "start", title: "Start", showIf: null }];
+  circular.fields = [
+    { id: "first", stepId: "start", type: "short_text", label: "First", required: false, showIf: { fieldId: "second", operator: "equals", value: "x" } },
+    { id: "second", stepId: "start", type: "short_text", label: "Second", required: false, showIf: { fieldId: "first", operator: "equals", value: "x" } },
+  ];
+  assert.match(validateFormContent(circular), /earlier step or position|circular dependencies/);
+  assert.equal(conditionalLogicIssues(circular).some(issue => /circular dependencies/.test(issue.message)), true);
+
+  const impossibleStep = structuredClone(validForm);
+  impossibleStep.fields[0].options = ["Yes"];
+  impossibleStep.steps[1].showIf.operator = "not_equals";
+  assert.match(validateFormContent(impossibleStep), /never be satisfied/);
+
+  const unreachableQuestion = structuredClone(validForm);
+  unreachableQuestion.fields[1].showIf = { fieldId: "choice", operator: "equals", value: "No" };
+  assert.match(validateFormContent(unreachableQuestion), /no question visible/);
+
+  const futureReference = structuredClone(validForm);
+  futureReference.steps[1].showIf = null;
+  futureReference.fields[0].showIf = { fieldId: "details-question", operator: "equals", value: "x" };
+  assert.match(validateFormContent(futureReference), /earlier step or position/);
+
+  const fileReference = structuredClone(validForm);
+  fileReference.fields[1].showIf = { fieldId: "attachment", operator: "equals", value: "x" };
+  fileReference.fields.push({ id: "attachment", stepId: "start", type: "file", label: "File", required: false });
+  assert.match(validateFormContent(fileReference), /File questions cannot control/);
 });
 test("autosave serializes requests and persists the newest snapshot after an in-flight save", async () => {
   const calls = [];
@@ -356,6 +411,11 @@ test("Google Sheets answer and worksheet helpers serialize values safely", () =>
   assert.equal(answerCellValue({ nested: true }), '{"nested":true}');
   assert.equal(columnName(27), "AA");
   assert.equal(quoteSheetTitle("Client's data"), "'Client''s data'");
+  const submissionId = "64a1f2e35b9c120cd3e45678";
+  assert.equal(containsSubmissionId([["older"], [submissionId]], submissionId), true);
+  assert.equal(containsSubmissionId([["older"]], submissionId), false);
+  assert.equal(submissionIdHeader([{ label: "__formforge_submission_id__" }]), "__formforge_submission_id___2");
+  assert.equal(submissionIdHeader([{ label: "Name" }], ["__formforge_submission_id__"]), "__formforge_submission_id___2");
 });
 test("Google Sheets worker recognizes transient MongoDB network errors", () => {
   assert.equal(isTransientMongoNetworkError({ name: "MongoNetworkError" }), true);
@@ -447,4 +507,74 @@ test("concurrent conditional reservations never exceed the configured submission
   const results = await Promise.all(Array.from({ length: 60 }, () => reserveAtomically()));
   assert.equal(results.filter(Boolean).length, limit);
   assert.equal(form.submissionCount, limit);
+});
+test("health endpoints separate process liveness from configuration and database readiness", async () => {
+  const requiredEnvironment = ["MONGODB_URI", "CLERK_PUBLISHABLE_KEY", "CLERK_SECRET_KEY", "PORT"];
+  const previousEnvironment = new Map(requiredEnvironment.map(key => [key, process.env[key]]));
+  const databasePath = serverRequire.resolve("./src/database.js");
+  const appPath = serverRequire.resolve("./src/app.js");
+  const previousDatabaseModule = serverRequire.cache[databasePath];
+
+  try {
+    const Module = serverRequire("node:module");
+    const databaseModule = new Module(databasePath);
+    databaseModule.filename = databasePath;
+    databaseModule.loaded = true;
+    databaseModule.exports = {
+      connectToDatabase: async () => {
+        throw new Error("test database unavailable");
+      },
+    };
+    serverRequire.cache[databasePath] = databaseModule;
+    process.env.MONGODB_URI = "";
+    process.env.CLERK_PUBLISHABLE_KEY = "configured-for-test";
+    process.env.CLERK_SECRET_KEY = "configured-for-test";
+    delete serverRequire.cache[appPath];
+
+    serverRequire("./src/app.js");
+    const portProbe = createNetServer();
+    portProbe.listen(0);
+    await once(portProbe, "listening");
+    const port = portProbe.address().port;
+    await new Promise(resolve => portProbe.close(resolve));
+    process.env.PORT = String(port);
+    const { startServer } = serverRequire("./src/dev.js");
+    const server = await startServer();
+    await once(server, "listening");
+    try {
+      const origin = `http://127.0.0.1:${server.address().port}`;
+      const live = await fetch(`${origin}/api/health/live`);
+      assert.equal(live.status, 200);
+      assert.deepEqual(await live.json(), { ok: true });
+
+      const legacyHealth = await fetch(`${origin}/api/health`);
+      assert.equal(legacyHealth.status, 200);
+      assert.deepEqual(await legacyHealth.json(), { ok: true });
+
+      const unconfigured = await fetch(`${origin}/api/health/ready`);
+      assert.equal(unconfigured.status, 503);
+      assert.match((await unconfigured.json()).details, /MONGODB_URI is required/);
+
+      process.env.MONGODB_URI = "configured-for-test";
+      const databaseUnavailable = await fetch(`${origin}/api/health/ready`);
+      assert.equal(databaseUnavailable.status, 503);
+      const readinessBody = await databaseUnavailable.json();
+      assert.deepEqual(readinessBody, { ok: false, error: "Database unavailable" });
+      assert.doesNotMatch(JSON.stringify(readinessBody), /test database unavailable/);
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
+  } finally {
+    delete serverRequire.cache[appPath];
+    if (previousDatabaseModule)
+      serverRequire.cache[databasePath] = previousDatabaseModule;
+    else
+      delete serverRequire.cache[databasePath];
+    previousEnvironment.forEach((value, key) => {
+      if (value === undefined)
+        delete process.env[key];
+      else
+        process.env[key] = value;
+    });
+  }
 });
