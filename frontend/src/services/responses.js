@@ -49,6 +49,23 @@ export function useResponses(formId, query) {
     };
     return { ...state, reload, remove, removeMany, updateStatus };
 }
+export function useFormAnalytics(formId, days) {
+    const [state, setState] = useState({ data: null, error: null, loading: true });
+    const [tick, setTick] = useState(0);
+    useEffect(() => {
+        let live = true;
+        setState(current => ({ ...current, loading: true, error: null }));
+        api.formAnalytics(formId, days)
+            .then(data => live && setState({ data, error: null, loading: false }))
+            .catch(error => live && setState(current => ({ ...current, error: error.message, loading: false })));
+        return () => { live = false; };
+    }, [formId, days, tick]);
+    const reload = useCallback(() => {
+        setState({ data: null, error: null, loading: true });
+        setTick(value => value + 1);
+    }, []);
+    return { ...state, reload };
+}
 export const fmtAnswer = (a) => Array.isArray(a) ? a.join(', ') : typeof a === 'boolean' ? (a ? 'Yes' : 'No') : a && typeof a === 'object' && 'fileId' in a ? String(a.name ?? 'Uploaded file') : a == null ? '' : String(a);
 export const responseFieldKey = field => `${field.id}\u0000${field.label}\u0000${field.type}`;
 export function fieldsForResponse(response, fallbackFields) {

@@ -5,7 +5,7 @@ const { appendResponseToSheet } = require("./googleSheets");
 
 const MAX_ATTEMPTS = 5;
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 60 * 60_000];
-const LOCK_DURATION_MS = 2 * 60_000;
+const LOCK_DURATION_MS = 5 * 60_000;
 const BATCH_SIZE = 10;
 const MONGO_NETWORK_ERROR_CODES = new Set([
     "ECONNRESET",
@@ -98,6 +98,7 @@ async function deliver(response) {
             integration,
             response.fieldSnapshots,
             response.answers,
+            String(response._id),
         );
         await finishDelivery(response, "success", {
             "googleSheetsDelivery.error": "",
@@ -124,13 +125,10 @@ async function deliver(response) {
 }
 
 let workerTimer;
-let workerRunning = false;
+let workerRunPromise;
 let mongoNetworkWarningActive = false;
 
-async function runDeliveryWorker() {
-    if (workerRunning)
-        return;
-    workerRunning = true;
+async function processDeliveryBatch() {
     try {
         await markExhaustedDeliveries();
         for (let count = 0; count < BATCH_SIZE; count += 1) {
@@ -153,8 +151,15 @@ async function runDeliveryWorker() {
         }
     }
     finally {
-        workerRunning = false;
+        workerRunPromise = null;
     }
+}
+
+function runDeliveryWorker() {
+    if (workerRunPromise)
+        return workerRunPromise;
+    workerRunPromise = processDeliveryBatch();
+    return workerRunPromise;
 }
 
 function startGoogleSheetsDeliveryWorker() {
@@ -165,9 +170,19 @@ function startGoogleSheetsDeliveryWorker() {
     void runDeliveryWorker();
 }
 
+async function stopGoogleSheetsDeliveryWorker() {
+    if (workerTimer) {
+        clearInterval(workerTimer);
+        workerTimer = null;
+    }
+    if (workerRunPromise)
+        await workerRunPromise;
+}
+
 module.exports = {
     MAX_ATTEMPTS,
     isTransientMongoNetworkError,
     runDeliveryWorker,
     startGoogleSheetsDeliveryWorker,
+    stopGoogleSheetsDeliveryWorker,
 };

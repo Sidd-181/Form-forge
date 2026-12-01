@@ -1,7 +1,7 @@
 "use strict";
 
 const { createCipheriv, createDecipheriv, randomBytes, createHash } = require("node:crypto");
-const { GoogleSheetsConnection } = require("../models");
+const { GoogleSheetsConnection, GoogleSheetsIntegration } = require("../models");
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files";
@@ -12,6 +12,7 @@ const GOOGLE_SCOPES = [
     "https://www.googleapis.com/auth/drive.metadata.readonly",
     "https://www.googleapis.com/auth/spreadsheets",
 ];
+const SUBMISSION_ID_HEADER = "__formforge_submission_id__";
 
 class GoogleApiError extends Error {
     constructor(status, message) {
@@ -239,7 +240,46 @@ function uniqueHeader(label, index, occupied) {
     return candidate;
 }
 
-async function appendResponseToSheet(ownerId, integration, fields, answers) {
+function submissionIdHeader(fields, existingHeaders = []) {
+    const occupiedLabels = new Set([
+        ...fields.map((field, index) => uniqueHeader(field.label, index, new Set())),
+        ...existingHeaders,
+    ].map(label => String(label).trim().toLocaleLowerCase()));
+    let header = SUBMISSION_ID_HEADER;
+    let suffix = 2;
+    while (occupiedLabels.has(header.toLocaleLowerCase()))
+        header = `${SUBMISSION_ID_HEADER}_${suffix++}`;
+    return header;
+}
+
+async function resolveSubmissionIdHeader(integration, fields, headers) {
+    if (integration.submissionIdHeader)
+        return integration.submissionIdHeader;
+
+    const proposedHeader = submissionIdHeader(fields, headers);
+    const claimed = await GoogleSheetsIntegration.findOneAndUpdate({
+        _id: integration._id,
+        $or: [
+            { submissionIdHeader: null },
+            { submissionIdHeader: { $exists: false } },
+        ],
+    }, {
+        $set: { submissionIdHeader: proposedHeader },
+    }, { returnDocument: "after" }).select("submissionIdHeader");
+    if (claimed?.submissionIdHeader)
+        return claimed.submissionIdHeader;
+
+    const current = await GoogleSheetsIntegration.findById(integration._id).select("submissionIdHeader");
+    if (!current?.submissionIdHeader)
+        throw new Error("Could not reserve a Google Sheets submission ID column");
+    return current.submissionIdHeader;
+}
+
+function containsSubmissionId(values, submissionId) {
+    return values.some(row => String(row[0] ?? "") === submissionId);
+}
+
+async function appendResponseToSheet(ownerId, integration, fields, answers, submissionId) {
     const connection = await connectionForOwner(ownerId);
     if (!connection)
         throw new Error("The Google account is disconnected; reconnect it and retry this delivery");
@@ -252,14 +292,19 @@ async function appendResponseToSheet(ownerId, integration, fields, answers) {
     const headerRange = `${quotedTitle}!1:1`;
     const headerResult = await googleApi(connection, `${SHEETS_URL}/${encodeURIComponent(integration.spreadsheetId)}/values/${encodeURIComponent(headerRange)}?majorDimension=ROWS`);
     const headers = Array.from(headerResult.values?.[0] ?? [], value => String(value ?? ""));
-    const usedColumns = new Set();
+    const idHeader = await resolveSubmissionIdHeader(integration, fields, headers);
     const occupiedLabels = new Set(headers.map(value => value.trim().toLocaleLowerCase()).filter(Boolean));
+    occupiedLabels.add(idHeader.toLocaleLowerCase());
+    let submissionIdColumn = headers.findIndex(header => header === idHeader);
+    const usedColumns = new Set();
     const fieldColumns = [];
     for (let index = 0; index < fields.length; index += 1) {
         const field = fields[index];
         const label = String(field.label ?? "").trim() || `Question ${index + 1}`;
         const match = headers.findIndex((header, column) =>
-            !usedColumns.has(column) && header.trim().toLocaleLowerCase() === label.toLocaleLowerCase());
+            column !== submissionIdColumn &&
+            !usedColumns.has(column) &&
+            header.trim().toLocaleLowerCase() === label.toLocaleLowerCase());
         if (match >= 0) {
             usedColumns.add(match);
             fieldColumns.push(match);
@@ -271,6 +316,11 @@ async function appendResponseToSheet(ownerId, integration, fields, answers) {
         fieldColumns.push(column);
     }
 
+    if (submissionIdColumn < 0) {
+        submissionIdColumn = headers.length;
+        headers.push(idHeader);
+    }
+
     if (headers.length) {
         const updateRange = `${quotedTitle}!A1:${columnName(headers.length)}1`;
         await googleApi(connection, `${SHEETS_URL}/${encodeURIComponent(integration.spreadsheetId)}/values/${encodeURIComponent(updateRange)}?valueInputOption=RAW`, {
@@ -280,10 +330,16 @@ async function appendResponseToSheet(ownerId, integration, fields, answers) {
         });
     }
 
+    const submissionIdRange = `${quotedTitle}!${columnName(submissionIdColumn + 1)}2:${columnName(submissionIdColumn + 1)}`;
+    const existingIds = await googleApi(connection, `${SHEETS_URL}/${encodeURIComponent(integration.spreadsheetId)}/values/${encodeURIComponent(submissionIdRange)}?majorDimension=COLUMNS`);
+    if (containsSubmissionId(existingIds.values?.[0] ?? [], submissionId))
+        return { alreadyDelivered: true };
+
     const row = Array(headers.length).fill("");
     fields.forEach((field, index) => {
         row[fieldColumns[index]] = answerCellValue(answers?.[field.id]);
     });
+    row[submissionIdColumn] = submissionId;
     const appendRange = `${quotedTitle}!A1:${columnName(headers.length)}1`;
     const appendResult = await googleApi(connection, `${SHEETS_URL}/${encodeURIComponent(integration.spreadsheetId)}/values/${encodeURIComponent(appendRange)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
         method: "POST",
@@ -299,6 +355,7 @@ module.exports = {
     GoogleApiError,
     answerCellValue,
     columnName,
+    containsSubmissionId,
     decryptSecret,
     encryptSecret,
     exchangeAuthorizationCode,
@@ -307,5 +364,7 @@ module.exports = {
     listSpreadsheets,
     appendResponseToSheet,
     quoteSheetTitle,
+    resolveSubmissionIdHeader,
+    submissionIdHeader,
     stateHash,
 };

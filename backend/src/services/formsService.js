@@ -6,6 +6,7 @@ const { once } = require("node:events");
 const { Form, FormResponse, FormUpload, GoogleSheetsIntegration } = require("../models");
 const { deleteFormUploads, deleteUnreferencedUploadsForForm } = require("../uploadCleanup");
 const { answerValue, buildResponseFilter, buildResponseSort, csvCell, validateResponseFields, xmlText } = require("../responseQuery");
+const { conditionalLogicIssues } = require("../validate");
 
 const uploadDir = path.resolve(process.env.UPLOAD_DIR ?? "uploads");
 
@@ -95,12 +96,16 @@ async function patchForm(formId, ownerId, body) {
     const hasStructure = content.fields !== undefined || content.steps !== undefined;
     if (hasStructure) {
         const current = form.toObject();
-        form.set(normalizeFormData({
+        const normalized = normalizeFormData({
             ...current,
             ...content,
             fields: content.fields ?? current.fields,
             steps: content.steps ?? current.steps,
-        }));
+        });
+        const conditionalIssue = conditionalLogicIssues(normalized)[0];
+        if (conditionalIssue)
+            return { form, error: conditionalIssue.message };
+        form.set(normalized);
     }
     else {
         form.set(content);
@@ -121,6 +126,9 @@ async function setFormStatus(formId, ownerId, status) {
         const normalized = normalizeFormData(form.toObject());
         if (normalized.steps.some(step => !normalized.fields.some(field => field.stepId === step.id)))
             return { form, error: "Every step must contain at least one question" };
+        const conditionalIssue = conditionalLogicIssues(normalized)[0];
+        if (conditionalIssue)
+            return { form, error: conditionalIssue.message };
     }
     form.status = status;
     await form.save();
@@ -195,15 +203,77 @@ async function listResponses(formId, ownerId, query) {
     return { items: responses.map(responseRecord), total, filteredTotal, page: query.page, pageSize: query.pageSize };
 }
 
-async function listAllResponses(formId, ownerId) {
+async function getFormAnalytics(formId, ownerId, days = 30) {
     const form = await findOwnedForm(formId, ownerId);
     if (!form)
         return null;
-    const responses = await FormResponse.find({ form: form._id })
-        .select("answers fieldSnapshots completionSeconds status createdAt")
-        .sort({ createdAt: -1 })
-        .lean();
-    return responses.map(responseRecord);
+
+    const allTimeTotal = await FormResponse.countDocuments({ form: form._id });
+    const now = new Date();
+    const start = days
+        ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - days + 1))
+        : null;
+    const match = { form: form._id };
+    if (start)
+        match.createdAt = { $gte: start };
+    const distributionFields = responseFields(form)
+        .filter(field => field.type === "rating" || field.type === "dropdown" || field.type === "multiple_choice");
+    const fieldIds = distributionFields.map(field => field.id);
+    const monthly = days === 0;
+    const bucketFormat = monthly ? "%Y-%m" : "%Y-%m-%d";
+    const [result = {}] = await FormResponse.aggregate([
+        { $match: match },
+        {
+            $facet: {
+                trend: [
+                    { $group: {
+                        _id: { $dateToString: { format: bucketFormat, date: "$createdAt", timezone: "UTC" } },
+                        count: { $sum: 1 },
+                    } },
+                    { $sort: { _id: 1 } },
+                ],
+                metrics: [
+                    { $group: {
+                        _id: null,
+                        periodTotal: { $sum: 1 },
+                        avgTime: { $avg: "$completionSeconds" },
+                        timedResponses: {
+                            $sum: {
+                                $cond: [
+                                    { $in: [{ $type: "$completionSeconds" }, ["double", "int", "long", "decimal"]] },
+                                    1,
+                                    0,
+                                ],
+                            },
+                        },
+                    } },
+                ],
+                answers: [
+                    { $project: { answers: { $objectToArray: { $ifNull: ["$answers", {}] } } } },
+                    { $unwind: "$answers" },
+                    { $match: { "answers.k": { $in: fieldIds } } },
+                    { $match: { $expr: { $in: [{ $type: "$answers.v" }, ["string", "int", "long", "double", "decimal"]] } } },
+                    { $group: {
+                        _id: { fieldId: "$answers.k", value: "$answers.v" },
+                        count: { $sum: 1 },
+                    } },
+                ],
+            },
+        },
+    ]);
+    const metrics = result.metrics?.[0] ?? {};
+    return {
+        total: allTimeTotal,
+        periodTotal: metrics.periodTotal ?? 0,
+        avgTime: metrics.avgTime ?? null,
+        timedResponses: metrics.timedResponses ?? 0,
+        trend: (result.trend ?? []).map(item => ({ date: item._id, count: item.count })),
+        answers: (result.answers ?? []).map(item => ({
+            fieldId: item._id.fieldId,
+            value: item._id.value,
+            count: item.count,
+        })),
+    };
 }
 
 async function updateResponseStatus(formId, responseId, ownerId, status) {
@@ -321,9 +391,9 @@ module.exports = {
     deleteResponse,
     duplicateForm,
     getForm,
+    getFormAnalytics,
     getFormFile,
     listActivity,
-    listAllResponses,
     listForms,
     listResponses,
     patchForm,

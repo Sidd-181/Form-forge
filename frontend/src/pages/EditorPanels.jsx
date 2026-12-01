@@ -5,7 +5,7 @@ import { GripVertical, Copy, Trash2, Plus, X, Search, ChevronUp, ChevronDown } f
 import { FIELD_TYPES, hasOptions, hasPlaceholder } from '../services/fieldTypes';
 import FieldInput from '../components/FieldInput.jsx';
 import { Button, Input, Toggle, cn } from '../components/ui.jsx';
-import { validateFieldDefinition } from '../services/validation';
+import { conditionalSourceFields, conditionalStepSourceFields, validateFieldDefinition } from '../services/validation';
 export function Library({ onAdd }) {
     const [q, setQ] = useState('');
     const items = FIELD_TYPES.filter(f => f.label.toLowerCase().includes(q.toLowerCase()));
@@ -72,7 +72,7 @@ export function Canvas({ form, activeStepId, onActiveStep, selectedId, onSelect,
               <div className="grid gap-2 sm:grid-cols-3">
                 <select aria-label="Step condition question" className="h-10 rounded-lg border border-line bg-white px-2 text-sm" value={activeStep.showIf?.fieldId ?? ''} onChange={e => onUpdateStep(activeStep.id, { showIf: e.target.value ? { fieldId: e.target.value, operator: 'equals', value: '' } : null })}>
                   <option value="">Always show step</option>
-                  {form.fields.filter(field => field.stepId !== activeStep.id).map(field => <option key={field.id} value={field.id}>{field.label || 'Untitled question'}</option>)}
+                  {conditionalStepSourceFields(form, activeStep.id).map(field => <option key={field.id} value={field.id}>{field.label || 'Untitled question'}</option>)}
                 </select>
                 {activeStep.showIf && <>
                   <select aria-label="Step condition operator" className="h-10 rounded-lg border border-line bg-white px-2 text-sm" value={activeStep.showIf.operator} onChange={e => onUpdateStep(activeStep.id, { showIf: { ...activeStep.showIf, operator: e.target.value } })}>
@@ -149,7 +149,7 @@ export function Properties({ form, field, onUpdate, onMeta }) {
             <Row label="Show this question only when">
               <select className="h-10 w-full rounded-lg border border-line bg-white px-3 text-sm" value={field.showIf?.fieldId ?? ''} onChange={e => onUpdate({ showIf: e.target.value ? { fieldId: e.target.value, operator: 'equals', value: '' } : null })}>
                 <option value="">Always show</option>
-                {form.fields.filter(source => source.id !== field.id).map(source => <option key={source.id} value={source.id}>{source.label || 'Untitled question'}</option>)}
+                {conditionalSourceFields(form, field).map(source => <option key={source.id} value={source.id}>{source.label || 'Untitled question'}</option>)}
               </select>
             </Row>
             {field.showIf && <div className="grid grid-cols-2 gap-2">

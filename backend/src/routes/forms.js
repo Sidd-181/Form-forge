@@ -10,6 +10,7 @@ router.get("/", controller.list);
 router.get("/activity", controller.activity);
 router.post("/", controller.create);
 router.get("/:id", controller.get);
+router.get("/:id/analytics", controller.analytics);
 router.get("/:id/files/:fileId", controller.downloadFile);
 router.patch("/:id", controller.patch);
 router.post("/:id/status", controller.setStatus);

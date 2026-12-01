@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "node --watch src/dev.js",
     "start": "node src/dev.js",
+    "dev:worker": "node --watch src/worker.js",
+    "worker": "node src/worker.js",
     "test": "node --test ../tests/fixes.test.js",
     "test:e2e": "node --test ../tests/workflow.e2e.test.js"
   },

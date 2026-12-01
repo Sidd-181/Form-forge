@@ -12,6 +12,7 @@ const mongoose_1 = __importDefault(require("mongoose"));
 const models_1 = require("../models");
 const validate_1 = require("../validate");
 const uploadPolicy_1 = require("../uploadPolicy");
+const uploadCleanup_1 = require("../uploadCleanup");
 const submissionLimit_1 = require("../submissionLimit");
 const r = (0, express_1.Router)();
 const uploadDir = node_path_1.default.resolve(process.env.UPLOAD_DIR ?? 'uploads');
@@ -74,6 +75,70 @@ async function reserveSubmission(form) {
     const reserved = await models_1.Form.findOneAndUpdate((0, submissionLimit_1.submissionReservationFilter)(form._id), { $inc: { submissionCount: 1 } }, { returnDocument: 'after' });
     return reserved ? true : false;
 }
+async function restoreUploadReservations(reservations) {
+    for (const reservation of reservations) {
+        await models_1.FormUpload.updateOne({
+            _id: reservation.id,
+            status: 'reserved',
+            reservationToken: reservation.token,
+        }, {
+            $set: { status: reservation.previousStatus },
+            $unset: { reservationToken: 1, reservationOriginalStatus: 1, reservationExpiresAt: 1 },
+        });
+    }
+}
+async function reserveUploadFiles(files) {
+    const token = (0, node_crypto_1.randomUUID)();
+    const reservations = [];
+    try {
+        for (const file of files) {
+            const previousStatus = file.status === 'attached' ? 'attached' : 'pending';
+            const stateFilter = previousStatus === 'attached'
+                ? { status: 'attached' }
+                : { $or: [{ status: 'pending' }, { status: { $exists: false } }] };
+            const claimed = await models_1.FormUpload.findOneAndUpdate({
+                _id: file._id,
+                form: file.form,
+                ...stateFilter,
+            }, {
+                $set: {
+                    status: 'reserved',
+                    reservationToken: token,
+                    reservationOriginalStatus: previousStatus,
+                    reservationExpiresAt: new Date(Date.now() + uploadCleanup_1.RESERVATION_LEASE_MS),
+                },
+            }, { returnDocument: 'after' });
+            if (!claimed) {
+                await restoreUploadReservations(reservations);
+                return null;
+            }
+            reservations.push({ id: file._id, token, previousStatus });
+        }
+        return reservations;
+    }
+    catch (error) {
+        try {
+            await restoreUploadReservations(reservations);
+        }
+        catch (restoreError) {
+            console.error('Could not release partial upload reservations:', restoreError);
+        }
+        throw error;
+    }
+}
+async function attachUploadFiles(reservations) {
+    if (!reservations.length)
+        return;
+    const result = await models_1.FormUpload.updateMany({
+        status: 'reserved',
+        reservationToken: reservations[0].token,
+    }, {
+        $set: { status: 'attached' },
+        $unset: { reservationToken: 1, reservationOriginalStatus: 1, reservationExpiresAt: 1 },
+    });
+    if (result.modifiedCount !== reservations.length)
+        console.error(`Only ${result.modifiedCount} of ${reservations.length} response uploads were marked attached`);
+}
 r.get('/forms/:id', async (req, res) => {
     const o = await openForm(String(req.params.id));
     if (o.err) {
@@ -129,6 +194,7 @@ r.post('/forms/:id/responses', async (req, res) => {
         res.status(422).json({ code: 'invalid', errors });
         return;
     }
+    const filesToAttach = [];
     for (const field of o.form.fields.filter(f => f.type === 'file')) {
         const answer = clean[field.id];
         if (!answer)
@@ -145,6 +211,7 @@ r.post('/forms/:id/responses', async (req, res) => {
             mimeType: file.mimeType,
             url: `/api/forms/${o.form.id}/files/${file.fileId}`,
         };
+        filesToAttach.push(file);
     }
     if (Object.keys(errors).length) {
         res.status(422).json({ code: 'invalid', errors });
@@ -168,7 +235,18 @@ r.post('/forms/:id/responses', async (req, res) => {
         }
     }
     const secs = Number(body.completionSeconds);
+    let reservations = null;
+    let responseCreated = false;
     try {
+        if (filesToAttach.length) {
+            reservations = await reserveUploadFiles(filesToAttach);
+            if (!reservations) {
+                if (reserved === true)
+                    await models_1.Form.updateOne({ _id: latest.form._id, submissionCount: { $gt: 0 } }, { $inc: { submissionCount: -1 } });
+                res.status(409).json({ code: 'upload_expired', message: 'A file upload expired. Please attach the file again.' });
+                return;
+            }
+        }
         const integration = await models_1.GoogleSheetsIntegration.findOne({
             form: latest.form._id,
             owner: latest.form.owner,
@@ -192,9 +270,26 @@ r.post('/forms/:id/responses', async (req, res) => {
                 },
             } : {}),
         });
+        responseCreated = true;
+        if (reservations) {
+            try {
+                await attachUploadFiles(reservations);
+            }
+            catch (error) {
+                console.error('Could not mark response uploads as attached; cleanup will reconcile them:', error);
+            }
+        }
     }
     catch (error) {
-        if (reserved === true) {
+        if (!responseCreated && reservations) {
+            try {
+                await restoreUploadReservations(reservations);
+            }
+            catch (restoreError) {
+                console.error('Could not release response upload reservations:', restoreError);
+            }
+        }
+        if (!responseCreated && reserved === true) {
             try {
                 await models_1.Form.updateOne({ _id: latest.form._id, submissionCount: { $gt: 0 } }, { $inc: { submissionCount: -1 } });
             }

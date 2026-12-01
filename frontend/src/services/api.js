@@ -104,6 +104,7 @@ export const api = {
         body: { answers, completionSeconds },
     }),
     listResponses: (id, query) => request(`${formPath(id)}/responses${queryString(query)}`),
+    formAnalytics: (id, days) => request(`${formPath(id)}/analytics${queryString({ days })}`),
     deleteResponse: (id, responseId) => request(`${formPath(id)}/responses/${encode(responseId)}`, { method: 'DELETE' }),
     updateResponseStatus: (id, responseId, status) => request(`${formPath(id)}/responses/${encode(responseId)}/status`, { method: 'PATCH', body: { status } }),
     deleteResponses: (id, responseIds) => request(`${formPath(id)}/responses`, { method: 'DELETE', body: { responseIds } }),

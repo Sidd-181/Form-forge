@@ -7,6 +7,10 @@ const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
     return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }, "Enter a valid date");
 
+const analyticsQuerySchema = z.object({
+    days: z.coerce.number().int().refine(value => [0, 7, 30, 90].includes(value), "Choose a supported analytics period").default(30),
+});
+
 const responseQuerySchema = z.object({
     page: z.coerce.number().int().min(1).max(1_000_000).default(1),
     pageSize: z.coerce.number().int().refine(value => [10, 25, 50, 100].includes(value), "Choose a page size of 10, 25, 50, or 100").default(25),
@@ -122,6 +126,7 @@ function xmlText(value) {
 
 module.exports = {
     answerValue,
+    analyticsQuerySchema,
     buildResponseFilter,
     buildResponseSort,
     csvCell,

@@ -2,7 +2,7 @@
 
 const { z } = require("zod");
 const { formBody, formPatchBody } = require("../validate");
-const { responseQuerySchema } = require("../responseQuery");
+const { analyticsQuerySchema, responseQuerySchema } = require("../responseQuery");
 const formsService = require("../services/formsService");
 
 const notFound = res => res.status(404).json({ error: "Form not found" });
@@ -28,6 +28,14 @@ async function get(req, res) {
     res.json(form);
 }
 
+async function analytics(req, res) {
+    const { days } = analyticsQuerySchema.parse(req.query);
+    const result = await formsService.getFormAnalytics(req.params.id, res.locals.userId, days);
+    if (!result)
+        return notFound(res);
+    res.json(result);
+}
+
 async function downloadFile(req, res, next) {
     const result = await formsService.getFormFile(req.params.id, req.params.fileId, res.locals.userId);
     if (result === undefined)
@@ -47,6 +55,10 @@ async function patch(req, res) {
     const form = await formsService.patchForm(req.params.id, res.locals.userId, body);
     if (!form)
         return notFound(res);
+    if (form.error) {
+        res.status(400).json({ error: form.error });
+        return;
+    }
     res.json(form);
 }
 
@@ -76,13 +88,6 @@ async function remove(req, res) {
 }
 
 async function listResponses(req, res) {
-    if (Object.keys(req.query).length === 0) {
-        const responses = await formsService.listAllResponses(req.params.id, res.locals.userId);
-        if (!responses)
-            return notFound(res);
-        res.json(responses);
-        return;
-    }
     const query = responseQuerySchema.parse(req.query);
     const responses = await formsService.listResponses(req.params.id, res.locals.userId, query);
     if (!responses)
@@ -138,6 +143,6 @@ async function deleteResponses(req, res) {
 }
 
 module.exports = {
-    activity, create, deleteResponse, deleteResponses, downloadFile, duplicate, exportResponses,
+    activity, analytics, create, deleteResponse, deleteResponses, downloadFile, duplicate, exportResponses,
     get, list, listResponses, patch, remove, setStatus, updateResponseStatus,
 };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { once } from "node:events";
@@ -14,8 +14,11 @@ let User;
 let Form;
 let FormResponse;
 let FormUpload;
+let GoogleSheetsIntegration;
 let connectToDatabase;
 let deleteFormUploads;
+let cleanupAbandonedUploads;
+let resolveSubmissionIdHeader;
 let formsService;
 let server;
 let owner;
@@ -30,9 +33,11 @@ before(async () => {
   process.env.UPLOAD_DIR = uploadDir;
 
   mongoose = require("mongoose");
-  ({ User, Form, FormResponse, FormUpload } = require("./src/models.js"));
+  ({ User, Form, FormResponse, FormUpload, GoogleSheetsIntegration } = require("./src/models.js"));
   ({ connectToDatabase } = require("./src/database.js"));
   ({ deleteFormUploads } = require("./src/uploadCleanup.js"));
+  ({ cleanupAbandonedUploads } = require("./src/uploadCleanup.js"));
+  ({ resolveSubmissionIdHeader } = require("./src/services/googleSheets.js"));
   formsService = require("./src/services/formsService.js");
   await connectToDatabase();
 
@@ -53,6 +58,8 @@ before(async () => {
     fields: [
       { id: "name", type: "short_text", label: "Name", required: true },
       { id: "attachment", type: "file", label: "Attachment", required: true },
+      { id: "rating", type: "rating", label: "Rating", required: false, max: 5 },
+      { id: "choice", type: "multiple_choice", label: "Choice", required: false, options: ["Yes", "No"] },
     ],
   });
 
@@ -67,6 +74,7 @@ after(async () => {
     await new Promise(resolve => server.close(resolve));
   if (form) {
     await FormResponse.deleteMany({ form: form._id });
+    await GoogleSheetsIntegration.deleteMany({ form: form._id });
     await deleteFormUploads([form._id]);
     await Form.deleteOne({ _id: form._id });
   }
@@ -104,7 +112,7 @@ test("public form validates, uploads, persists a response, and enforces its limi
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      answers: { name: "Ada", attachment: { fileId: upload.fileId } },
+      answers: { name: "Ada", attachment: { fileId: upload.fileId }, rating: 4, choice: "Yes" },
       completionSeconds: 12,
     }),
   });
@@ -113,11 +121,63 @@ test("public form validates, uploads, persists a response, and enforces its limi
   const response = await FormResponse.findOne({ form: form._id });
   assert.equal(response.answers.name, "Ada");
   assert.equal(response.answers.attachment.fileId, upload.fileId);
+  assert.equal((await FormUpload.findOne({ fileId: upload.fileId })).status, "attached");
   assert.equal(await FormUpload.countDocuments({ form: form._id }), 1);
   assert.equal((await readdir(uploadDir)).length, 1);
 
   const closed = await fetch(baseUrl);
   assert.equal(closed.status, 410);
+});
+
+test("abandoned upload cleanup removes stale files but keeps completed-response files", async () => {
+  const completed = await FormUpload.findOne({ fileId: uploadedFileId });
+  const abandonedId = randomUUID();
+  const storageName = `${abandonedId}.png`;
+  await writeFile(path.join(uploadDir, storageName), Buffer.from("orphaned"));
+  await FormUpload.create({
+    form: form._id,
+    fieldId: "attachment",
+    fileId: abandonedId,
+    storageName,
+    originalName: "abandoned.png",
+    mimeType: "image/png",
+    size: 8,
+    createdAt: new Date(0),
+  });
+
+  const result = await cleanupAbandonedUploads({
+    now: new Date(),
+    retentionMs: 1000,
+    batchSize: 100,
+    directory: uploadDir,
+  });
+  assert.equal(result.deleted, 1);
+  assert.equal(await FormUpload.exists({ fileId: abandonedId }), null);
+  const remainingFiles = await readdir(uploadDir);
+  assert.ok(remainingFiles.includes(completed.storageName));
+  assert.ok(!remainingFiles.includes(storageName));
+});
+
+test("Google Sheets submission ID header remains stable when form fields change", async () => {
+  const integration = await GoogleSheetsIntegration.create({
+    owner: owner._id,
+    form: form._id,
+    spreadsheetId: "test-spreadsheet",
+    sheetId: 1,
+  });
+  const initialHeader = await resolveSubmissionIdHeader(
+    integration,
+    [{ label: "__formforge_submission_id__" }],
+    [],
+  );
+  const reloadedIntegration = await GoogleSheetsIntegration.findById(integration._id);
+  const laterHeader = await resolveSubmissionIdHeader(
+    reloadedIntegration,
+    [{ label: "Renamed question" }],
+    [],
+  );
+  assert.equal(initialHeader, "__formforge_submission_id___2");
+  assert.equal(laterHeader, initialHeader);
 });
 
 test("private form routes require authentication", async () => {
@@ -138,6 +198,17 @@ test("response management paginates, filters, sorts, exports and enforces owners
     fieldSnapshots: snapshots,
     createdAt: new Date("2026-04-02T12:00:00.000Z"),
   })));
+
+  const analytics = await formsService.getFormAnalytics(form.id, owner._id, 0);
+  assert.equal(analytics.total, 12);
+  assert.equal(analytics.periodTotal, 12);
+  assert.equal(analytics.avgTime, 12);
+  assert.equal(analytics.timedResponses, 1);
+  assert.equal(analytics.answers.find(answer => answer.fieldId === "rating" && answer.value === 4)?.count, 1);
+  assert.equal(analytics.answers.find(answer => answer.fieldId === "choice" && answer.value === "Yes")?.count, 1);
+  const recentAnalytics = await formsService.getFormAnalytics(form.id, owner._id, 7);
+  assert.equal(recentAnalytics.total, 12);
+  assert.equal(recentAnalytics.periodTotal, 1);
 
   const query = responseQuerySchema.parse({ page: "1", pageSize: "10", sortBy: "submittedAt", sortOrder: "asc" });
   const firstPage = await formsService.listResponses(form.id, owner._id, query);
