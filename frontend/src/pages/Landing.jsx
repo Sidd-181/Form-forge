@@ -74,7 +74,7 @@ export default function Landing() {
           <p className="mt-5 max-w-xl text-lg text-neutral-600">Build, publish and analyze forms in one place. Collect signups, feedback and applications without writing code.</p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link to={signedIn ? '/app/forms/new' : '/signup'}><Button className="h-12 rounded-full px-6 text-base">{signedIn ? 'Create a form' : 'Get started, it\'s free'}</Button></Link>
-            <a href="#how"><Button variant="secondary" className="h-12 border-0 rounded-full bg-neutral-100 px-6 text-base hover:bg-neutral-200">See how it works</Button></a>
+            <a href="#how"><Button variant="secondary" className="h-12 rounded-full px-6 text-base">See how it works</Button></a>
           </div>
         </section>
         <section className="mx-auto max-w-6xl px-4 pb-20 sm:px-6"><ProductPreview /></section>
@@ -93,7 +93,7 @@ export default function Landing() {
             <h2 className="text-3xl font-semibold tracking-tight">Start from a template</h2>
             <p className="mt-2 text-neutral-600">Six ready-made forms you can customize in minutes.</p>
             <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {TEMPLATES.map(t => (<Link key={t.id} to={signedIn ? '/app/forms/new' : '/signup'} className="rounded-xl border border-line bg-white p-5 transition-colors hover:border-accent-500">
+              {TEMPLATES.map(t => (<Link key={t.id} to={signedIn ? '/app/forms/new' : '/signup'} className="rounded-xl border border-line bg-white p-5 transition-colors hover:border-accent-600 focus-visible:border-accent-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600">
                   <span className="rounded-full bg-accent-50 px-2 py-0.5 text-xs font-medium text-accent-700">{t.category}</span>
                   <h3 className="mt-3 font-medium">{t.title}</h3><p className="mt-1 text-sm text-neutral-600">{t.description}</p><p className="mt-3 text-xs text-neutral-500">{t.fields.length} fields</p>
                   <span className="mt-4 flex items-center justify-end gap-1 text-sm font-medium text-accent-700">Use template <ArrowRight size={16}/></span>
@@ -122,12 +122,12 @@ export default function Landing() {
                   <Link to="/signup" className="mt-6"><Button variant={p.featured ? 'primary' : 'secondary'} className="w-full">{p.cta}</Button></Link>
                 </div>))}
             </div>
-            <p className="mt-4 text-xs text-neutral-500">Billing is not connected in this build, so every account currently has full access.</p>
+            <p className="mt-4 text-center text-xs text-neutral-500">Billing is not connected in this build, so every account currently has full access.</p>
           </div>
         </section>
 
         <section id="faq" className="border-t border-line bg-canvas py-20">
-          <div className="mx-auto max-w-xl px-4 sm:px-6">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <h2 className="text-3xl font-semibold tracking-tight">Frequently asked questions</h2>
             <div className="mt-8 divide-y divide-line rounded-xl border border-line bg-white">
               {FAQ.map(([q, a]) => <details key={q} className="group p-5"><summary className="cursor-pointer list-none font-medium after:float-right after:text-neutral-400 after:content-['+'] group-open:after:content-['–']">{q}</summary><p className="mt-2 text-sm text-neutral-600">{a}</p></details>)}
