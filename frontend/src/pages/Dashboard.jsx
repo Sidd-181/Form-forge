@@ -19,7 +19,6 @@ function Metric({ label, value, icon: Icon }) {
 }
 export default function Dashboard() {
     const forms = useAppSelector(s => s.forms);
-    const responses = useAppSelector(s => s.responses);
     const load = useAppSelector(s => s.load);
     const loadError = useAppSelector(s => s.loadError);
     const user = useAppSelector(s => s.auth.user);
@@ -32,13 +31,6 @@ export default function Dashboard() {
     const [view, setView] = useState('grid');
     const [pending, setPending] = useState(null);
     const visible = useMemo(() => forms.filter(f => (status === 'all' || f.status === status) && f.title.toLowerCase().includes(query.trim().toLowerCase())), [forms, query, status]);
-    const activity = useMemo(() => {
-        const title = (id) => forms.find(f => f.id === id)?.title ?? 'a form';
-        return [
-            ...forms.map(f => ({ at: f.updatedAt, text: `${f.title} was ${f.status === 'published' ? 'published' : 'updated'}` })),
-            ...responses.map(r => ({ at: r.submittedAt, text: `New response on ${title(r.formId)}` })),
-        ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
-    }, [forms, responses]);
     const confirm = async () => {
         if (!pending)
             return;
@@ -84,7 +76,7 @@ export default function Dashboard() {
         <Metric label="Published forms" value={forms.filter(f => f.status === 'published').length} icon={Globe}/>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="w-full">
         <section className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-[200px] flex-1">
@@ -106,7 +98,7 @@ export default function Dashboard() {
             </div>) : load !== 'ready' && forms.length === 0 ? (<p className="rounded-xl border border-line bg-white p-10 text-center text-sm text-neutral-500">Loading your forms…</p>) : visible.length === 0 ? (<div className="rounded-xl border border-dashed border-line bg-white p-10 text-center">
               <p className="font-medium">{forms.length === 0 ? 'No forms yet' : 'No forms match your search'}</p>
               <p className="mt-1 text-sm text-neutral-500">{forms.length === 0 ? 'Create your first form from a template or from scratch.' : 'Try a different search term or status filter.'}</p>
-            </div>) : view === 'grid' ? (<div className="grid gap-4 2xl:grid-cols-2">
+            </div>) : view === 'grid' ? (<div className="grid gap-4 xl:grid-cols-2">
               {visible.map(f => (<article key={f.id} className="flex min-w-0 flex-col rounded-xl border border-line bg-white p-5 sm:p-6">
                   <div className="flex items-start justify-between gap-2">
                     <Link to={`/app/forms/${f.id}/edit`} className="font-medium hover:text-accent-600">{f.title}</Link>{statusBadge(f)}
@@ -126,12 +118,6 @@ export default function Dashboard() {
             </div>)}
         </section>
 
-        <aside className="h-fit rounded-xl border border-line bg-white p-5">
-          <h2 className="font-medium">Recent activity</h2>
-          {activity.length === 0 ? <p className="mt-3 text-sm text-neutral-500">Nothing yet.</p> : (<ul className="mt-4 space-y-6">
-              {activity.map((a, i) => (<li key={i} className="text-sm"><p>{a.text}</p><p className="text-xs text-neutral-500">{timeAgo(a.at)}</p></li>))}
-            </ul>)}
-        </aside>
       </div>
 
       <Dialog open={!!pending} onClose={() => setPending(null)} title={pending?.kind === 'delete' ? 'Delete form?' : pending?.kind === 'publish' ? 'Publish form?' : 'Unpublish form?'}>
