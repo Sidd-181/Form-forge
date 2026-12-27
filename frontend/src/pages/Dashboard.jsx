@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Search, LayoutGrid, List, Pencil, Eye, Inbox, Share2, Copy, Trash2, FileText, Globe, MessageSquare } from 'lucide-react';
+import { Search, LayoutGrid, List, Pencil, Eye, Inbox, Share2, Copy, Trash2, Ellipsis, FileText, Globe, MessageSquare } from 'lucide-react';
 import { useAppDispatch, useAppSelector, duplicateForm, removeForm, setStatus, loadDashboard } from '../store';
-import { Button, Input, Badge, Dialog } from '../components/ui.jsx';
+import { Button, Input, Badge, Dialog, cn } from '../components/ui.jsx';
 const timeAgo = (iso) => {
     const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
     if (m < 60)
@@ -15,6 +15,80 @@ function Metric({ label, value, icon: Icon }) {
     return (<div className="rounded-xl border border-line bg-white p-5">
       <div className="flex items-center justify-between text-sm text-neutral-500">{label}<Icon size={16}/></div>
       <p className="mt-2 text-3xl font-semibold tracking-tight">{value}</p>
+    </div>);
+}
+function FormMoreMenu({ id, title, onShare, onDuplicate, onDelete }) {
+    const [open, setOpen] = useState(false);
+    const triggerRef = useRef(null);
+    const menuRef = useRef(null);
+    const menuId = `form-more-${id}`;
+    const items = [
+        { label: 'Share', icon: Share2, run: onShare },
+        { label: 'Duplicate', icon: Copy, run: onDuplicate },
+        { label: 'Delete', icon: Trash2, run: onDelete, danger: true },
+    ];
+    useEffect(() => {
+        if (!open)
+            return;
+        const onPointerDown = (event) => {
+            if (!menuRef.current?.contains(event.target) && !triggerRef.current?.contains(event.target))
+                setOpen(false);
+        };
+        const onDocumentKeyDown = (event) => {
+            if (event.key === 'Escape') {
+                setOpen(false);
+                triggerRef.current?.focus();
+            }
+            if (event.key === 'Tab' && menuRef.current?.contains(document.activeElement))
+                setOpen(false);
+        };
+        document.addEventListener('pointerdown', onPointerDown);
+        document.addEventListener('keydown', onDocumentKeyDown);
+        return () => {
+            document.removeEventListener('pointerdown', onPointerDown);
+            document.removeEventListener('keydown', onDocumentKeyDown);
+        };
+    }, [open]);
+    const focusItem = (index) => {
+        const menuItems = menuRef.current?.querySelectorAll('[role="menuitem"]');
+        menuItems?.[index]?.focus();
+    };
+    const onTriggerKeyDown = (event) => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')
+            return;
+        event.preventDefault();
+        const focusFirst = event.key === 'ArrowDown';
+        setOpen(true);
+        window.requestAnimationFrame(() => focusItem(focusFirst ? 0 : items.length - 1));
+    };
+    const onMenuKeyDown = (event) => {
+        const menuItems = Array.from(menuRef.current?.querySelectorAll('[role="menuitem"]') ?? []);
+        const currentIndex = menuItems.indexOf(document.activeElement);
+        let nextIndex;
+        if (event.key === 'ArrowDown')
+            nextIndex = (currentIndex + 1) % menuItems.length;
+        else if (event.key === 'ArrowUp')
+            nextIndex = (currentIndex - 1 + menuItems.length) % menuItems.length;
+        else if (event.key === 'Home')
+            nextIndex = 0;
+        else if (event.key === 'End')
+            nextIndex = menuItems.length - 1;
+        else
+            return;
+        event.preventDefault();
+        menuItems[nextIndex]?.focus();
+    };
+    return (<div className="relative">
+      <Button ref={triggerRef} type="button" size="sm" variant="ghost" aria-label={`More actions for ${title}`} aria-haspopup="menu" aria-expanded={open} aria-controls={menuId} title="More actions" onClick={() => setOpen(value => !value)} onKeyDown={onTriggerKeyDown} className="h-9 w-9 rounded-lg p-0">
+        <Ellipsis size={18}/>
+      </Button>
+      <div id={menuId} ref={menuRef} role="menu" aria-label={`More actions for ${title}`} onKeyDown={onMenuKeyDown} className={cn('absolute right-0 top-full z-20 mt-1 w-40 rounded-lg border border-line bg-white p-1 shadow-lg', open ? '' : 'hidden')}>
+        {items.map(({ label, icon: Icon, run, danger }) => (
+          <Button key={label} type="button" role="menuitem" size="sm" variant="ghost" onClick={() => { setOpen(false); run(); }} className={cn('w-full justify-start', danger && 'text-red-600 hover:bg-red-50 hover:text-red-700')}>
+            <Icon size={16}/>{label}
+          </Button>
+        ))}
+      </div>
     </div>);
 }
 export default function Dashboard() {
@@ -51,13 +125,11 @@ export default function Dashboard() {
       {[
             { label: 'Edit', icon: Pencil, run: () => navigate(`/app/forms/${f.id}/edit`) },
             { label: 'Preview', icon: Eye, run: () => navigate(`/app/forms/${f.id}/preview`) },
-            { label: 'View responses', icon: Inbox, run: () => navigate(`/app/forms/${f.id}/responses`) },
-            { label: 'Share', icon: Share2, run: () => navigate(`/app/forms/${f.id}/share`) },
-            { label: 'Duplicate', icon: Copy, run: () => dispatch(duplicateForm(f.id)) },
-            { label: 'Delete', icon: Trash2, run: () => setPending({ kind: 'delete', form: f }) },
+            { label: 'Responses', icon: Inbox, run: () => navigate(`/app/forms/${f.id}/responses`) },
         ].map(a => (<Button key={a.label} type="button" size="sm" variant="ghost" title={a.label} aria-label={a.label} onClick={a.run} className="h-9 w-9 rounded-lg p-0"><a.icon size={18}/></Button>))}
+        <FormMoreMenu id={f.id} title={f.title} onShare={() => navigate(`/app/forms/${f.id}/share`)} onDuplicate={() => dispatch(duplicateForm(f.id))} onDelete={() => setPending({ kind: 'delete', form: f })}/>
       </div>
-      <Button type="button" size="sm" variant={f.status === 'published' ? 'secondary' : 'primary'} className="ml-auto" onClick={() => setPending({ kind: f.status === 'published' ? 'unpublish' : 'publish', form: f })}>
+      <Button type="button" size="sm" variant="secondary" className="ml-auto" onClick={() => setPending({ kind: f.status === 'published' ? 'unpublish' : 'publish', form: f })}>
         {f.status === 'published' ? 'Unpublish' : 'Publish'}
       </Button>
     </div>);
@@ -79,7 +151,7 @@ export default function Dashboard() {
       <div className="w-full">
         <section className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative min-w-[200px] flex-1">
+            <div className="relative w-full min-w-0 max-w-[450px] flex-1">
               <Search size={16} className="absolute left-3 top-3 text-neutral-400"/>
               <Input aria-label="Search forms" placeholder="Search forms" className="pl-9" value={query} onChange={e => setQuery(e.target.value)}/>
             </div>
@@ -101,7 +173,7 @@ export default function Dashboard() {
             </div>) : view === 'grid' ? (<div className="grid gap-4 xl:grid-cols-2">
               {visible.map(f => (<article key={f.id} className="flex min-w-0 flex-col rounded-xl border border-line bg-white p-5 sm:p-6">
                   <div className="flex items-start justify-between gap-2">
-                    <Link to={`/app/forms/${f.id}/edit`} className="font-medium hover:text-accent-600">{f.title}</Link>{statusBadge(f)}
+                    <Link to={`/app/forms/${f.id}/edit`} className="text-base font-semibold hover:text-accent-600">{f.title}</Link>{statusBadge(f)}
                   </div>
                   <p className="mt-1 line-clamp-2 text-sm text-neutral-500">{f.description || 'No description'}</p>
                   <p className="mt-4 text-xs text-neutral-500">{f.fields.length} fields · {(f.responseCount ?? 0)} responses · Updated {timeAgo(f.updatedAt)}</p>
@@ -110,7 +182,7 @@ export default function Dashboard() {
             </div>) : (<div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white">
               {visible.map(f => (<div key={f.id} className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
                   <div className="min-w-0">
-                    <Link to={`/app/forms/${f.id}/edit`} className="font-medium hover:text-accent-600">{f.title}</Link>
+                    <Link to={`/app/forms/${f.id}/edit`} className="text-base font-semibold hover:text-accent-600">{f.title}</Link>
                     <p className="text-xs text-neutral-500">{(f.responseCount ?? 0)} responses · Updated {timeAgo(f.updatedAt)}</p>
                   </div>
                   {statusBadge(f)}<div className="w-full sm:w-auto">{actions(f)}</div>
