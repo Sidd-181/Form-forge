@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, Link } from 'react-router-dom';
+import { NavLink, Outlet, Link, useLocation } from 'react-router-dom';
 import { UserButton } from '@clerk/react';
 import { LayoutDashboard, LayoutTemplate, Settings, Menu, X, Plus, Moon, Sun } from 'lucide-react';
 import { useAppSelector } from '../store';
@@ -29,6 +29,8 @@ function ThemeToggle() {
 }
 export default function AppLayout() {
     const [open, setOpen] = useState(false);
+    const { pathname } = useLocation();
+    const isDashboard = pathname === '/app';
     const user = useAppSelector(s => s.auth.user);
     const first = user?.name.split(' ')[0] ?? 'My';
     const workspace = user?.workspaceName || `${first}'s workspace`;
@@ -61,7 +63,7 @@ export default function AppLayout() {
             <UserButton afterSignOutUrl="/" />
           </div>
         </header>
-        <main className="mx-auto max-w-6xl p-4 sm:p-8"><Outlet /></main>
+        <main className={cn('mx-auto w-full p-4 sm:p-8', isDashboard ? 'max-w-none' : 'max-w-6xl')}><Outlet /></main>
       </div>
     </div>);
 }

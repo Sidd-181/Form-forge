@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Search, LayoutGrid, List, Pencil, Eye, Inbox, Copy, Trash2, FileText, Globe, MessageSquare } from 'lucide-react';
+import { Search, LayoutGrid, List, Pencil, Eye, Inbox, Share2, Copy, Trash2, FileText, Globe, MessageSquare } from 'lucide-react';
 import { useAppDispatch, useAppSelector, duplicateForm, removeForm, setStatus, loadDashboard } from '../store';
 import { Button, Input, Badge, Dialog } from '../components/ui.jsx';
 const timeAgo = (iso) => {
@@ -54,15 +54,18 @@ export default function Dashboard() {
             setPending(p => p && { ...p, error: e.message ?? 'Something went wrong' });
         }
     };
-    const actions = (f) => (<div className="flex items-center gap-1">
+    const actions = (f) => (<div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-1.5">
       {[
             { label: 'Edit', icon: Pencil, run: () => navigate(`/app/forms/${f.id}/edit`) },
             { label: 'Preview', icon: Eye, run: () => navigate(`/app/forms/${f.id}/preview`) },
             { label: 'View responses', icon: Inbox, run: () => navigate(`/app/forms/${f.id}/responses`) },
+            { label: 'Share', icon: Share2, run: () => navigate(`/app/forms/${f.id}/share`) },
             { label: 'Duplicate', icon: Copy, run: () => dispatch(duplicateForm(f.id)) },
             { label: 'Delete', icon: Trash2, run: () => setPending({ kind: 'delete', form: f }) },
-        ].map(a => (<Button key={a.label} type="button" size="sm" variant="ghost" title={a.label} aria-label={a.label} onClick={a.run} className="h-8 w-8 rounded-md p-0"><a.icon size={16}/></Button>))}
-      <Button type="button" size="sm" variant={f.status === 'published' ? 'secondary' : 'primary'} className="ml-1" onClick={() => setPending({ kind: f.status === 'published' ? 'unpublish' : 'publish', form: f })}>
+        ].map(a => (<Button key={a.label} type="button" size="sm" variant="ghost" title={a.label} aria-label={a.label} onClick={a.run} className="h-9 w-9 rounded-lg p-0"><a.icon size={18}/></Button>))}
+      </div>
+      <Button type="button" size="sm" variant={f.status === 'published' ? 'secondary' : 'primary'} className="ml-auto" onClick={() => setPending({ kind: f.status === 'published' ? 'unpublish' : 'publish', form: f })}>
         {f.status === 'published' ? 'Unpublish' : 'Publish'}
       </Button>
     </div>);
@@ -81,7 +84,7 @@ export default function Dashboard() {
         <Metric label="Published forms" value={forms.filter(f => f.status === 'published').length} icon={Globe}/>
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-[1fr_300px]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <section className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-[200px] flex-1">
@@ -103,22 +106,22 @@ export default function Dashboard() {
             </div>) : load !== 'ready' && forms.length === 0 ? (<p className="rounded-xl border border-line bg-white p-10 text-center text-sm text-neutral-500">Loading your forms…</p>) : visible.length === 0 ? (<div className="rounded-xl border border-dashed border-line bg-white p-10 text-center">
               <p className="font-medium">{forms.length === 0 ? 'No forms yet' : 'No forms match your search'}</p>
               <p className="mt-1 text-sm text-neutral-500">{forms.length === 0 ? 'Create your first form from a template or from scratch.' : 'Try a different search term or status filter.'}</p>
-            </div>) : view === 'grid' ? (<div className="grid gap-4 sm:grid-cols-2">
-              {visible.map(f => (<article key={f.id} className="flex flex-col rounded-xl border border-line bg-white p-5">
+            </div>) : view === 'grid' ? (<div className="grid gap-4 2xl:grid-cols-2">
+              {visible.map(f => (<article key={f.id} className="flex min-w-0 flex-col rounded-xl border border-line bg-white p-5 sm:p-6">
                   <div className="flex items-start justify-between gap-2">
                     <Link to={`/app/forms/${f.id}/edit`} className="font-medium hover:text-accent-600">{f.title}</Link>{statusBadge(f)}
                   </div>
                   <p className="mt-1 line-clamp-2 text-sm text-neutral-500">{f.description || 'No description'}</p>
                   <p className="mt-4 text-xs text-neutral-500">{f.fields.length} fields · {(f.responseCount ?? 0)} responses · Updated {timeAgo(f.updatedAt)}</p>
-                  <div className="mt-4 border-t border-line pt-3">{actions(f)}</div>
+                  <div className="mt-5 border-t border-line pt-4">{actions(f)}</div>
                 </article>))}
-            </div>) : (<div className="divide-y divide-line overflow-x-auto rounded-xl border border-line bg-white">
-              {visible.map(f => (<div key={f.id} className="flex min-w-[640px] items-center justify-between gap-4 p-4">
+            </div>) : (<div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white">
+              {visible.map(f => (<div key={f.id} className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
                   <div className="min-w-0">
                     <Link to={`/app/forms/${f.id}/edit`} className="font-medium hover:text-accent-600">{f.title}</Link>
                     <p className="text-xs text-neutral-500">{(f.responseCount ?? 0)} responses · Updated {timeAgo(f.updatedAt)}</p>
                   </div>
-                  {statusBadge(f)}{actions(f)}
+                  {statusBadge(f)}<div className="w-full sm:w-auto">{actions(f)}</div>
                 </div>))}
             </div>)}
         </section>
