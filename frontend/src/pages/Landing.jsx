@@ -93,7 +93,7 @@ export default function Landing() {
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <h2 className="text-3xl font-semibold tracking-tight">Start from a template</h2>
             <p className="mt-2 text-neutral-600">Six ready-made forms you can customize in minutes.</p>
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-10 grid gap-4 sm:auto-rows-fr sm:grid-cols-2 lg:grid-cols-3">
               {TEMPLATES.map(t => (<Link key={t.id} to={signedIn ? '/app/forms/new' : '/signup'} className="group flex h-full flex-col rounded-xl border border-line bg-white p-5 transition-colors hover:border-accent-600 focus-visible:border-accent-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600">
                   <span className="rounded-full bg-accent-50 px-2 py-0.5 text-xs font-medium text-accent-700">{t.category}</span>
                   <h3 className="mt-3 font-medium">{t.title}</h3><p className="mt-1 text-sm text-neutral-600">{t.description}</p><p className="mt-3 text-xs text-neutral-500">{t.fields.length} fields</p>
