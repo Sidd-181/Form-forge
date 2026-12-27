@@ -56,7 +56,7 @@ export default function Landing() {
     const signedIn = isLoaded && isSignedIn;
     return (<div className="min-h-screen bg-white">
       <header className="sticky top-0 z-30 border-b border-line bg-white/90 backdrop-blur">
-        <div className="border-b border-line bg-canvas px-4 py-1.5 text-center text-xs text-neutral-500">Billing is not connected in this build, so every account currently has full access.</div>
+        <div className="w-full border-y border-line bg-neutral-50 px-4 py-2 text-center text-xs text-neutral-600">Billing is not connected in this build, so every account currently has full access.</div>
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Logo />
           <nav aria-label="Primary" className="hidden gap-8 text-sm font-medium text-neutral-600 md:flex">{nav.map(([l, h]) => <a key={l} href={h} className="hover:text-ink">{l}</a>)}</nav>
@@ -75,7 +75,7 @@ export default function Landing() {
           <p className="mx-auto mt-5 max-w-xl text-lg text-neutral-600">Build, publish and analyze forms in one place. Collect signups, feedback and applications without writing code.</p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link to={signedIn ? '/app/forms/new' : '/signup'}><Button className="h-12 rounded-full px-6 text-base">{signedIn ? 'Create a form' : 'Get started, it\'s free'}</Button></Link>
-            <a href="#how"><Button variant="secondary" className="h-12 rounded-full border border-line !bg-transparent px-6 text-base">See how it works</Button></a>
+            <a href="#how"><Button variant="secondary" className="h-12 rounded-full border border-line !border-neutral-300 !bg-transparent px-6 text-base">See how it works</Button></a>
           </div>
         </section>
         <section className="mx-auto max-w-6xl px-4 pb-20 sm:px-6"><ProductPreview /></section>
@@ -97,7 +97,7 @@ export default function Landing() {
               {TEMPLATES.map(t => (<Link key={t.id} to={signedIn ? '/app/forms/new' : '/signup'} className="group flex h-full flex-col rounded-xl border border-line bg-white p-5 transition-colors hover:border-accent-600 focus-visible:border-accent-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600">
                   <span className="inline-flex w-fit self-start rounded-full bg-accent-50 px-2 py-0.5 text-xs font-medium text-accent-700">{t.category}</span>
                   <h3 className="mt-3 font-medium">{t.title}</h3><p className="mt-1 text-sm text-neutral-600">{t.description}</p><p className="mt-3 text-xs text-neutral-500">{t.fields.length} fields</p>
-                  <span className="mt-auto ml-auto flex w-fit items-center justify-end gap-1 whitespace-nowrap rounded-full bg-accent-50 px-3 py-1.5 text-sm font-medium text-accent-700 transition-colors group-hover:bg-accent-100">Use template <ArrowRight size={16}/></span>
+                  <span className="mt-auto ml-auto flex w-fit items-center justify-end gap-1 whitespace-nowrap text-sm font-medium text-accent-700 group-hover:underline">Use template <ArrowRight size={16}/></span>
                 </Link>))}
             </div>
           </div>
@@ -120,7 +120,7 @@ export default function Landing() {
                   <h3 className="font-medium">{p.name}</h3>
                   <p className="mt-3 text-4xl font-semibold tracking-tight">{p.price}</p><p className="text-sm text-neutral-500">{p.note}</p>
                   <ul className="mt-5 flex-1 space-y-2 text-sm">{p.items.map(i => <li key={i} className="flex items-center gap-2"><Check size={16} className="text-accent-600"/>{i}</li>)}</ul>
-                  <Link to="/signup" className="mt-6"><Button variant={p.featured ? 'primary' : 'secondary'} className={p.featured ? 'w-full' : 'w-full !border-[#111827] font-medium'}>{p.cta}</Button></Link>
+                  <Link to="/signup" className="mt-6"><Button variant={p.featured ? 'primary' : 'secondary'} className={p.featured ? 'w-full' : 'w-full !bg-neutral-100 hover:!bg-neutral-200 font-medium'}>{p.cta}</Button></Link>
                 </div>))}
             </div>
           </div>
