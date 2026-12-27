@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, BarChart3, Check, GripVertical, Link2, ListChecks, Palette, ShieldCheck, Star } from 'lucide-react';
+import { ArrowRight, BarChart3, Check, ChevronDown, GripVertical, Info, Link2, ListChecks, Palette, ShieldCheck, Star } from 'lucide-react';
 import { useAuth } from '@clerk/react';
 import { Logo } from '../components/AppLayout.jsx';
 import { TEMPLATES } from '../services/templates';
@@ -74,7 +74,7 @@ export default function Landing() {
           <p className="mt-5 max-w-xl text-lg text-neutral-600">Build, publish and analyze forms in one place. Collect signups, feedback and applications without writing code.</p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link to={signedIn ? '/app/forms/new' : '/signup'}><Button className="h-12 rounded-full px-6 text-base">{signedIn ? 'Create a form' : 'Get started, it\'s free'}</Button></Link>
-            <a href="#how"><Button variant="secondary" className="h-12 rounded-full px-6 text-base">See how it works</Button></a>
+            <a href="#how"><Button variant="secondary" className="h-12 rounded-full border border-line !bg-neutral-100 px-6 text-base hover:!bg-neutral-200">See how it works</Button></a>
           </div>
         </section>
         <section className="mx-auto max-w-6xl px-4 pb-20 sm:px-6"><ProductPreview /></section>
@@ -122,7 +122,10 @@ export default function Landing() {
                   <Link to="/signup" className="mt-6"><Button variant={p.featured ? 'primary' : 'secondary'} className="w-full">{p.cta}</Button></Link>
                 </div>))}
             </div>
-            <p className="mt-4 text-center text-xs text-neutral-500">Billing is not connected in this build, so every account currently has full access.</p>
+            <div className="mx-auto mt-4 flex w-fit max-w-full items-center gap-2 rounded-lg border border-accent-100 bg-accent-50 px-4 py-3 text-sm text-accent-700">
+              <Info size={16} className="shrink-0"/>
+              <p>Billing is not connected in this build, so every account currently has full access.</p>
+            </div>
           </div>
         </section>
 
@@ -130,7 +133,7 @@ export default function Landing() {
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <h2 className="text-3xl font-semibold tracking-tight">Frequently asked questions</h2>
             <div className="mt-8 divide-y divide-line rounded-xl border border-line bg-white">
-              {FAQ.map(([q, a]) => <details key={q} className="group p-5"><summary className="cursor-pointer list-none font-medium after:float-right after:text-neutral-400 after:content-['+'] group-open:after:content-['–']">{q}</summary><p className="mt-2 text-sm text-neutral-600">{a}</p></details>)}
+              {FAQ.map(([q, a]) => <details key={q} className="group p-5"><summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium"><span>{q}</span><ChevronDown size={16} strokeWidth={2} className="shrink-0 text-neutral-700 transition-transform group-open:rotate-180"/></summary><p className="mt-2 text-sm text-neutral-600">{a}</p></details>)}
             </div>
           </div>
         </section>
