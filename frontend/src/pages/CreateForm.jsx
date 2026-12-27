@@ -46,7 +46,7 @@ export default function CreateForm() {
             <p className="mt-1 flex-1 text-sm text-neutral-500">{t.description}</p>
             <div className="mt-4 flex items-center justify-between">
               <span className="text-xs text-neutral-500">{t.fields.length} fields</span>
-              <Button size="sm" disabled={busy} onClick={() => create(t)}>Use template</Button>
+              <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => create(t)}>Use template</Button>
             </div>
           </article>))}
       </div>
