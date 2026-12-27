@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Search, LayoutGrid, List, Pencil, Eye, Inbox, Copy, Trash2, FileText, Globe, MessageSquare } from 'lucide-react';
+import { Search, LayoutGrid, List, Pencil, Eye, Inbox, Copy, Trash2, FileText, Globe, MessageSquare } from 'lucide-react';
 import { useAppDispatch, useAppSelector, duplicateForm, removeForm, setStatus, loadDashboard } from '../store';
-import { Button, Input, Badge, Dialog, cn } from '../components/ui.jsx';
+import { Button, Input, Badge, Dialog } from '../components/ui.jsx';
 const timeAgo = (iso) => {
     const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
     if (m < 60)
@@ -61,8 +61,8 @@ export default function Dashboard() {
             { label: 'View responses', icon: Inbox, run: () => navigate(`/app/forms/${f.id}/responses`) },
             { label: 'Duplicate', icon: Copy, run: () => dispatch(duplicateForm(f.id)) },
             { label: 'Delete', icon: Trash2, run: () => setPending({ kind: 'delete', form: f }) },
-        ].map(a => (<button key={a.label} title={a.label} aria-label={a.label} onClick={a.run} className="grid h-8 w-8 place-items-center rounded-md text-neutral-500 hover:bg-neutral-100 hover:text-ink"><a.icon size={16}/></button>))}
-      <Button size="sm" variant="secondary" className="ml-1" onClick={() => setPending({ kind: f.status === 'published' ? 'unpublish' : 'publish', form: f })}>
+        ].map(a => (<Button key={a.label} type="button" size="sm" variant="ghost" title={a.label} aria-label={a.label} onClick={a.run} className="h-8 w-8 rounded-md p-0"><a.icon size={16}/></Button>))}
+      <Button type="button" size="sm" variant={f.status === 'published' ? 'secondary' : 'primary'} className="ml-1" onClick={() => setPending({ kind: f.status === 'published' ? 'unpublish' : 'publish', form: f })}>
         {f.status === 'published' ? 'Unpublish' : 'Publish'}
       </Button>
     </div>);
@@ -73,7 +73,6 @@ export default function Dashboard() {
           <h1 className="text-2xl font-semibold tracking-tight">Welcome back, {user?.name.split(' ')[0]}</h1>
           <p className="mt-1 text-sm text-neutral-500">Build, publish and analyze your forms in one place.</p>
         </div>
-        <Link to="/app/forms/new"><Button><Plus size={16}/>Create new form</Button></Link>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -90,10 +89,10 @@ export default function Dashboard() {
               <Input aria-label="Search forms" placeholder="Search forms" className="pl-9" value={query} onChange={e => setQuery(e.target.value)}/>
             </div>
             <div className="flex rounded-lg border border-line bg-white p-0.5" role="group" aria-label="Filter by status">
-              {['all', 'draft', 'published'].map(s => (<button key={s} onClick={() => setFilter(s)} className={cn('rounded-md px-3 py-1.5 text-sm capitalize', status === s ? 'bg-ink text-white' : 'text-neutral-600')}>{s}</button>))}
+              {['all', 'draft', 'published'].map(s => (<Button key={s} type="button" size="sm" variant={status === s ? 'primary' : 'ghost'} aria-pressed={status === s} onClick={() => setFilter(s)} className="rounded-md capitalize">{s}</Button>))}
             </div>
             <div className="flex rounded-lg border border-line bg-white p-0.5" role="group" aria-label="View mode">
-              {[['grid', LayoutGrid], ['list', List]].map(([v, Icon]) => (<button key={v} aria-label={`${v} view`} aria-pressed={view === v} onClick={() => setView(v)} className={cn('grid h-8 w-8 place-items-center rounded-md', view === v ? 'bg-ink text-white' : 'text-neutral-600')}><Icon size={16}/></button>))}
+              {[['grid', LayoutGrid], ['list', List]].map(([v, Icon]) => (<Button key={v} type="button" size="sm" variant={view === v ? 'primary' : 'ghost'} aria-label={`${v} view`} aria-pressed={view === v} onClick={() => setView(v)} className="h-8 w-8 rounded-md p-0"><Icon size={16}/></Button>))}
             </div>
           </div>
 
@@ -104,7 +103,6 @@ export default function Dashboard() {
             </div>) : load !== 'ready' && forms.length === 0 ? (<p className="rounded-xl border border-line bg-white p-10 text-center text-sm text-neutral-500">Loading your forms…</p>) : visible.length === 0 ? (<div className="rounded-xl border border-dashed border-line bg-white p-10 text-center">
               <p className="font-medium">{forms.length === 0 ? 'No forms yet' : 'No forms match your search'}</p>
               <p className="mt-1 text-sm text-neutral-500">{forms.length === 0 ? 'Create your first form from a template or from scratch.' : 'Try a different search term or status filter.'}</p>
-              {forms.length === 0 && <Link to="/app/forms/new"><Button className="mt-4">Create new form</Button></Link>}
             </div>) : view === 'grid' ? (<div className="grid gap-4 sm:grid-cols-2">
               {visible.map(f => (<article key={f.id} className="flex flex-col rounded-xl border border-line bg-white p-5">
                   <div className="flex items-start justify-between gap-2">
@@ -127,7 +125,7 @@ export default function Dashboard() {
 
         <aside className="h-fit rounded-xl border border-line bg-white p-5">
           <h2 className="font-medium">Recent activity</h2>
-          {activity.length === 0 ? <p className="mt-3 text-sm text-neutral-500">Nothing yet.</p> : (<ul className="mt-4 space-y-4">
+          {activity.length === 0 ? <p className="mt-3 text-sm text-neutral-500">Nothing yet.</p> : (<ul className="mt-4 space-y-6">
               {activity.map((a, i) => (<li key={i} className="text-sm"><p>{a.text}</p><p className="text-xs text-neutral-500">{timeAgo(a.at)}</p></li>))}
             </ul>)}
         </aside>
