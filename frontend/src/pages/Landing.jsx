@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, BarChart3, Check, ChevronDown, GripVertical, Info, Link2, ListChecks, Palette, ShieldCheck, Star } from 'lucide-react';
+import { ArrowRight, BarChart3, Check, ChevronDown, ChevronRight, GripVertical, Info, Link2, ListChecks, Palette, ShieldCheck, Star } from 'lucide-react';
 import { useAuth } from '@clerk/react';
 import { Logo } from '../components/AppLayout.jsx';
 import { TEMPLATES } from '../services/templates';
@@ -74,7 +74,7 @@ export default function Landing() {
           <p className="mt-5 max-w-xl text-lg text-neutral-600">Build, publish and analyze forms in one place. Collect signups, feedback and applications without writing code.</p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link to={signedIn ? '/app/forms/new' : '/signup'}><Button className="h-12 rounded-full px-6 text-base">{signedIn ? 'Create a form' : 'Get started, it\'s free'}</Button></Link>
-            <a href="#how"><Button variant="secondary" className="h-12 rounded-full border border-line !bg-neutral-100 px-6 text-base hover:!bg-neutral-200">See how it works</Button></a>
+            <a href="#how"><Button variant="secondary" className="h-12 rounded-full border border-line !bg-transparent px-6 text-base">See how it works</Button></a>
           </div>
         </section>
         <section className="mx-auto max-w-6xl px-4 pb-20 sm:px-6"><ProductPreview /></section>
@@ -93,10 +93,10 @@ export default function Landing() {
             <h2 className="text-3xl font-semibold tracking-tight">Start from a template</h2>
             <p className="mt-2 text-neutral-600">Six ready-made forms you can customize in minutes.</p>
             <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {TEMPLATES.map(t => (<Link key={t.id} to={signedIn ? '/app/forms/new' : '/signup'} className="rounded-xl border border-line bg-white p-5 transition-colors hover:border-accent-600 focus-visible:border-accent-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600">
+              {TEMPLATES.map(t => (<Link key={t.id} to={signedIn ? '/app/forms/new' : '/signup'} className="group rounded-xl border border-line bg-white p-5 transition-colors hover:border-accent-600 focus-visible:border-accent-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600">
                   <span className="rounded-full bg-accent-50 px-2 py-0.5 text-xs font-medium text-accent-700">{t.category}</span>
                   <h3 className="mt-3 font-medium">{t.title}</h3><p className="mt-1 text-sm text-neutral-600">{t.description}</p><p className="mt-3 text-xs text-neutral-500">{t.fields.length} fields</p>
-                  <span className="mt-4 flex items-center justify-end gap-1 text-sm font-medium text-accent-700">Use template <ArrowRight size={16}/></span>
+                  <span className="mt-4 ml-auto flex w-fit items-center justify-end gap-1 rounded-full bg-accent-50 px-3 py-1.5 text-sm font-medium text-accent-700 transition-colors group-hover:bg-accent-100">Use template <ArrowRight size={16}/></span>
                 </Link>))}
             </div>
           </div>
@@ -106,7 +106,7 @@ export default function Landing() {
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <h2 className="text-3xl font-semibold tracking-tight">How it works</h2>
             <ol className="mt-10 grid gap-6 md:grid-cols-3">
-              {STEPS.map(([t, d], i) => <li key={t} className="rounded-xl border border-line bg-white p-6"><span className="grid h-8 w-8 place-items-center rounded-full bg-ink text-sm font-semibold text-white">{i + 1}</span><h3 className="mt-4 font-medium">{t}</h3><p className="mt-1 text-sm text-neutral-600">{d}</p></li>)}
+              {STEPS.map(([t, d], i) => <li key={t} className="relative rounded-xl border border-line bg-white p-6"><span className="grid h-8 w-8 place-items-center rounded-full bg-ink text-sm font-semibold text-white">{i + 1}</span>{i < STEPS.length - 1 && <ChevronRight size={16} className="absolute -right-5 top-7 hidden text-neutral-400 md:block"/>}<h3 className="mt-4 font-medium">{t}</h3><p className="mt-1 text-sm text-neutral-600">{d}</p></li>)}
             </ol>
           </div>
         </section>
@@ -114,17 +114,17 @@ export default function Landing() {
         <section id="pricing" className="py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <h2 className="text-3xl font-semibold tracking-tight">Simple pricing</h2>
-            <div className="mt-10 grid gap-4 md:grid-cols-3">
+            <div className="mx-auto mt-4 flex w-fit max-w-full items-center gap-2 rounded-lg border border-accent-100 bg-accent-50 px-4 py-3 text-sm text-accent-700">
+              <Info size={16} className="shrink-0"/>
+              <p>Billing is not connected in this build, so every account currently has full access.</p>
+            </div>
+            <div className="mt-6 grid gap-4 md:grid-cols-3">
               {PLANS.map(p => (<div key={p.name} className={`flex flex-col rounded-xl border bg-white p-6 ${p.featured ? 'border-accent-500 ring-2 ring-accent-100' : 'border-line'}`}>
                   <h3 className="font-medium">{p.name}</h3>
                   <p className="mt-3 text-4xl font-semibold tracking-tight">{p.price}</p><p className="text-sm text-neutral-500">{p.note}</p>
                   <ul className="mt-5 flex-1 space-y-2 text-sm">{p.items.map(i => <li key={i} className="flex items-center gap-2"><Check size={16} className="text-accent-600"/>{i}</li>)}</ul>
                   <Link to="/signup" className="mt-6"><Button variant={p.featured ? 'primary' : 'secondary'} className="w-full">{p.cta}</Button></Link>
                 </div>))}
-            </div>
-            <div className="mx-auto mt-4 flex w-fit max-w-full items-center gap-2 rounded-lg border border-accent-100 bg-accent-50 px-4 py-3 text-sm text-accent-700">
-              <Info size={16} className="shrink-0"/>
-              <p>Billing is not connected in this build, so every account currently has full access.</p>
             </div>
           </div>
         </section>
@@ -133,7 +133,7 @@ export default function Landing() {
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <h2 className="text-3xl font-semibold tracking-tight">Frequently asked questions</h2>
             <div className="mt-8 divide-y divide-line rounded-xl border border-line bg-white">
-              {FAQ.map(([q, a]) => <details key={q} className="group p-5"><summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium"><span>{q}</span><ChevronDown size={16} strokeWidth={2} className="shrink-0 text-neutral-700 transition-transform group-open:rotate-180"/></summary><p className="mt-2 text-sm text-neutral-600">{a}</p></details>)}
+              {FAQ.map(([q, a], i) => <details key={q} open={i === 0} className="group p-5"><summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium"><span>{q}</span><ChevronDown size={16} strokeWidth={2} className="shrink-0 text-neutral-700 transition-transform group-open:rotate-180"/></summary><p className="mt-2 text-sm text-neutral-600">{a}</p></details>)}
             </div>
           </div>
         </section>
