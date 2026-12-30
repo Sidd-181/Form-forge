@@ -42,7 +42,7 @@ export default function AppLayout() {
           <button className="lg:hidden" aria-label="Close menu" onClick={() => setOpen(false)}><X size={18}/></button>
         </div>
         <nav className="mt-6 space-y-1" aria-label="Main">
-          {nav.map(n => (<NavLink key={n.to} to={n.to} end={n.end} onClick={() => setOpen(false)} className={({ isActive }) => cn('flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium', isActive ? 'bg-accent-50 text-accent-700' : 'text-neutral-600 hover:bg-neutral-100')}>
+          {nav.map(n => (<NavLink key={n.to} to={n.to} end={n.end} onClick={() => setOpen(false)} className={({ isActive }) => cn('flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium', isActive ? 'bg-accent-50 text-accent-700 hover:bg-accent-100' : 'text-neutral-600 hover:bg-neutral-100')}>
               <n.icon size={18}/>{n.label}
             </NavLink>))}
         </nav>

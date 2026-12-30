@@ -4,6 +4,7 @@ const variants = {
     primary: 'bg-ink text-white hover:bg-neutral-800',
     secondary: 'bg-white text-ink border border-line hover:bg-neutral-50',
     ghost: 'text-neutral-600 hover:bg-neutral-100',
+    selected: 'bg-accent-50 text-accent-700 hover:bg-accent-100',
     danger: 'bg-red-600 text-white hover:bg-red-700',
 };
 export function Button({ variant = 'primary', size = 'md', className, ...p }) {

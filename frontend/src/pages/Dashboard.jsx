@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Search, LayoutGrid, List, Pencil, Eye, Inbox, Share2, Copy, Trash2, Ellipsis, FileText, Globe, MessageSquare } from 'lucide-react';
+import { Plus, Search, LayoutGrid, List, Pencil, Eye, Inbox, Share2, Copy, Trash2, Ellipsis, FileText, Globe, MessageSquare } from 'lucide-react';
 import { useAppDispatch, useAppSelector, duplicateForm, removeForm, setStatus, loadDashboard } from '../store';
 import { Button, Input, Badge, Dialog, cn } from '../components/ui.jsx';
 const timeAgo = (iso) => {
@@ -120,26 +120,27 @@ export default function Dashboard() {
             setPending(p => p && { ...p, error: e.message ?? 'Something went wrong' });
         }
     };
-    const actions = (f) => (<div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-1.5">
+    const actions = (f) => (<div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-1">
       {[
             { label: 'Edit', icon: Pencil, run: () => navigate(`/app/forms/${f.id}/edit`) },
             { label: 'Preview', icon: Eye, run: () => navigate(`/app/forms/${f.id}/preview`) },
             { label: 'Responses', icon: Inbox, run: () => navigate(`/app/forms/${f.id}/responses`) },
-        ].map(a => (<Button key={a.label} type="button" size="sm" variant="ghost" title={a.label} aria-label={a.label} onClick={a.run} className="h-9 w-9 rounded-lg p-0"><a.icon size={18}/></Button>))}
+        ].map(a => (<Button key={a.label} type="button" size="sm" variant="ghost" onClick={a.run}><a.icon size={16} aria-hidden="true"/>{a.label}</Button>))}
         <FormMoreMenu id={f.id} title={f.title} onShare={() => navigate(`/app/forms/${f.id}/share`)} onDuplicate={() => dispatch(duplicateForm(f.id))} onDelete={() => setPending({ kind: 'delete', form: f })}/>
       </div>
-      <Button type="button" size="sm" variant="secondary" className="ml-auto" onClick={() => setPending({ kind: f.status === 'published' ? 'unpublish' : 'publish', form: f })}>
+      <Button type="button" size="sm" variant={f.status === 'published' ? 'secondary' : 'primary'} onClick={() => setPending({ kind: f.status === 'published' ? 'unpublish' : 'publish', form: f })}>
         {f.status === 'published' ? 'Unpublish' : 'Publish'}
       </Button>
     </div>);
     const statusBadge = (f) => <Badge tone={f.status === 'published' ? 'green' : 'neutral'}>{f.status === 'published' ? 'Published' : 'Draft'}</Badge>;
-    return (<div className="space-y-8">
+    return (<div className="dashboard-page space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Welcome back, {user?.name.split(' ')[0]}</h1>
           <p className="mt-1 text-sm text-neutral-500">Build, publish and analyze your forms in one place.</p>
         </div>
+        <Link to="/app/forms/new"><Button><Plus size={16}/>Create new form</Button></Link>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -156,10 +157,10 @@ export default function Dashboard() {
               <Input aria-label="Search forms" placeholder="Search forms" className="pl-9" value={query} onChange={e => setQuery(e.target.value)}/>
             </div>
             <div className="flex rounded-lg border border-line bg-white p-0.5" role="group" aria-label="Filter by status">
-              {['all', 'draft', 'published'].map(s => (<Button key={s} type="button" size="sm" variant={status === s ? 'primary' : 'ghost'} aria-pressed={status === s} onClick={() => setFilter(s)} className="rounded-md capitalize">{s}</Button>))}
+              {['all', 'draft', 'published'].map(s => (<Button key={s} type="button" size="sm" variant={status === s ? 'selected' : 'ghost'} aria-pressed={status === s} onClick={() => setFilter(s)} className="rounded-md capitalize">{s}</Button>))}
             </div>
             <div className="flex rounded-lg border border-line bg-white p-0.5" role="group" aria-label="View mode">
-              {[['grid', LayoutGrid], ['list', List]].map(([v, Icon]) => (<Button key={v} type="button" size="sm" variant={view === v ? 'primary' : 'ghost'} aria-label={`${v} view`} aria-pressed={view === v} onClick={() => setView(v)} className="h-8 w-8 rounded-md p-0"><Icon size={16}/></Button>))}
+              {[['grid', LayoutGrid], ['list', List]].map(([v, Icon]) => (<Button key={v} type="button" size="sm" variant={view === v ? 'selected' : 'ghost'} aria-label={`${v} view`} aria-pressed={view === v} onClick={() => setView(v)} className="h-8 w-8 rounded-md p-0"><Icon size={16}/></Button>))}
             </div>
           </div>
 
@@ -170,6 +171,7 @@ export default function Dashboard() {
             </div>) : load !== 'ready' && forms.length === 0 ? (<p className="rounded-xl border border-line bg-white p-10 text-center text-sm text-neutral-500">Loading your forms…</p>) : visible.length === 0 ? (<div className="rounded-xl border border-dashed border-line bg-white p-10 text-center">
               <p className="font-medium">{forms.length === 0 ? 'No forms yet' : 'No forms match your search'}</p>
               <p className="mt-1 text-sm text-neutral-500">{forms.length === 0 ? 'Create your first form from a template or from scratch.' : 'Try a different search term or status filter.'}</p>
+              {forms.length === 0 && <Link to="/app/forms/new"><Button className="mt-4">Create new form</Button></Link>}
             </div>) : view === 'grid' ? (<div className="grid gap-4 xl:grid-cols-2">
               {visible.map(f => (<article key={f.id} className="flex min-w-0 flex-col rounded-xl border border-line bg-white p-5 sm:p-6">
                   <div className="flex items-start justify-between gap-2">
@@ -189,7 +191,6 @@ export default function Dashboard() {
                 </div>))}
             </div>)}
         </section>
-
       </div>
 
       <Dialog open={!!pending} onClose={() => setPending(null)} title={pending?.kind === 'delete' ? 'Delete form?' : pending?.kind === 'publish' ? 'Publish form?' : 'Unpublish form?'}>
